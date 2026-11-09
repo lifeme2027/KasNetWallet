@@ -28,7 +28,8 @@ internal sealed class MainForm : Form
         Text = $"KasNet Wallet — {mgr.Settings.Network}"; StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(820, 480);
         _address.Text = mgr.Address;
-        _fee.Items.AddRange(new object[] { FeeMode.MinimumRelay, FeeMode.NodeEstimate }); _fee.SelectedIndex = 0;
+        // Fee-mode fix: Auto = MinimumRelay while the network is idle; when busy, a full-mass quote and an explicit choice (FeeDecision).
+        _fee.Items.AddRange(new object[] { FeeChoice.Auto, FeeChoice.MinimumRelay }); _fee.SelectedIndex = 0;
         _net.Text = $"{mgr.Settings.Network} | {mgr.Settings.EffectiveWrpcUrl}";
 
         var g = Theme.Grid(2);
@@ -115,14 +116,17 @@ internal sealed class MainForm : Form
 
     private Task SendAsync(bool max) => Busy(async () =>
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        TransferPlan plan;
-        if (max) plan = await _mgr.PrepareSendMaxAsync(_to.Text, (FeeMode)_fee.SelectedItem!, cts.Token);
+        // L6: one timeout per RPC phase; time spent in modal dialogs does not count against the next node call.
+        static CancellationTokenSource Rpc() => new(TimeSpan.FromSeconds(30));
+        using var cts = Rpc();
+        var choice = (FeeChoice)_fee.SelectedItem!;
+        FeeQuote quote;
+        if (max) quote = await _mgr.QuoteSendMaxAsync(_to.Text, choice, cts.Token);
         else
         {
             ulong sompi;
             try { sompi = Kas.ParseKas(_amount.Text); } catch (FormatException ex) { SetStatus(ex.Message); return; }
-            try { plan = await _mgr.PrepareTransferAsync(_to.Text, sompi, (FeeMode)_fee.SelectedItem!, cts.Token); }
+            try { quote = await _mgr.QuoteTransferAsync(_to.Text, sompi, choice, cts.Token); }
             catch (ChangeBlockedException cb)
             {
                 // G2: offer the verified lower amount (Yes) or adding the remainder to the payment (No).
@@ -132,13 +136,33 @@ internal sealed class MainForm : Form
                 var r = MessageBox.Show(this, text, "Change cannot be sent", cb.SuggestedAmountSompi is null ? MessageBoxButtons.OKCancel : MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning,
                     ChangeBlockedDialog.DefaultButton(cb.SuggestedAmountSompi is not null));
                 if (r == DialogResult.Yes && cb.SuggestedAmountSompi is ulong lower)
-                { _amount.Text = Kas.Format(lower); plan = await _mgr.PrepareTransferAsync(_to.Text, lower, (FeeMode)_fee.SelectedItem!, cts.Token); }
+                { _amount.Text = Kas.Format(lower); using var c2 = Rpc(); quote = await _mgr.QuoteTransferAsync(_to.Text, lower, choice, c2.Token); }
                 else if (r == DialogResult.No || (r == DialogResult.OK && cb.SuggestedAmountSompi is null))
-                    plan = await _mgr.PrepareAbsorbChangeAsync(_to.Text, cb, (FeeMode)_fee.SelectedItem!, cts.Token);
+                { using var c2 = Rpc(); quote = await _mgr.QuoteAbsorbChangeAsync(_to.Text, cb, choice, c2.Token); }
                 else { SetStatus("Send cancelled: change the amount or use Send max."); return; }
             }
+            catch (TransferException te) when (te.FriendlyNotice is string notice)
+            {
+                // ≤ 0.02 KAS with change (FeeDecision.SmallPaymentWithChangeNotice).
+                MessageBox.Show(this, notice, "Amount too small to send with change", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                SetStatus("Send cancelled: amount too small to send with change.");
+                return;
+            }
         }
-        var answer = MessageBox.Show(this, plan.Summary() + "\n\nBroadcast this transaction? This cannot be undone.",
+        if (quote.Note is string note) SetStatus(note);
+        FeePick pick;
+        if (quote.RequiresChoice)
+        {
+            // First confirmation on a busy network: the full-mass estimate (rate × FeeMass) and the options.
+            var r = MessageBox.Show(this, quote.Prompt(), "Network busy — choose the fee",
+                quote.Layout == QuoteLayout.YesNoCancel ? MessageBoxButtons.YesNoCancel : MessageBoxButtons.OKCancel, MessageBoxIcon.Warning,
+                quote.Layout == QuoteLayout.YesNoCancel ? MessageBoxDefaultButton.Button3 : MessageBoxDefaultButton.Button2);
+            pick = quote.Choose(r switch { DialogResult.Yes => QuoteAnswer.Yes, DialogResult.No => QuoteAnswer.No, DialogResult.OK => QuoteAnswer.Ok, _ => QuoteAnswer.Cancel });
+        }
+        else pick = quote.Choose(QuoteAnswer.Ok);
+        if (pick.Plan is not TransferPlan plan) { SetStatus(pick.StatusText); return; }
+        // L2: the fallback note (estimate unavailable → minimum relay fee) is also shown in the confirmation itself.
+        var answer = MessageBox.Show(this, (quote.Note is string n2 ? "NOTE: " + n2 + "\n\n" : "") + plan.Summary() + "\n\nBroadcast this transaction? This cannot be undone.",
             max ? "Confirm send max" : "Confirm send", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
         if (answer != DialogResult.Yes) { SetStatus("Send cancelled."); return; }
         var ack = false;
@@ -149,9 +173,21 @@ internal sealed class MainForm : Form
             { SetStatus("Send cancelled (fee warning)."); return; }
             ack = true;
         }
-        var id = await _mgr.BroadcastAsync(plan, userConfirmed: true, cts.Token, warningsAcknowledged: ack);
+        // Second confirmation: actual built fee (inputs − outputs, folded change included) against the confirmed fee.
+        // The same check is enforced again inside TransferService.BroadcastAsync (L1); this only asks the question.
+        var check = FeeDecision.CheckBuilt(plan, pick.ConfirmedFeeSompi);
+        if (check.Outcome == BuiltFeeOutcome.Abort) { SetStatus(check.Message); return; }
+        var feeAck = false;
+        if (check.Outcome == BuiltFeeOutcome.Reconfirm)
+        {
+            if (MessageBox.Show(this, check.Message, "Fee changed", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            { SetStatus("Send cancelled (fee higher than confirmed)."); return; }
+            feeAck = true;
+        }
+        using var send = Rpc();
+        var id = await _mgr.BroadcastAsync(plan, userConfirmed: true, send.Token, warningsAcknowledged: ack, feeIncreaseAcknowledged: feeAck);
         SetStatus($"Submitted tx {id}");
         _amount.Clear();
-        await RefreshCore(cts.Token);
+        await RefreshCore(send.Token);
     });
 }

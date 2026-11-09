@@ -181,11 +181,52 @@ public sealed class WalletManager : IAsyncDisposable
         return (sum, coins.Count);
     }
 
-    public async Task<TransferPlan> PrepareTransferAsync(string to, ulong amountSompi, FeeMode mode, CancellationToken ct = default)
+    /// <summary>Single-mode build without the idle/busy quote. Internal since the fee-mode fix (UI uses Quote*Async); BroadcastAsync
+    /// still enforces the built-fee check for plans built here.</summary>
+    internal async Task<TransferPlan> PrepareTransferAsync(string to, ulong amountSompi, FeeMode mode, CancellationToken ct = default)
     {
         var coins = await Node.GetCoinsAsync(Account.Address, ct);
         double? rate = mode == FeeMode.NodeEstimate ? await Node.GetNormalFeeRateAsync(ct) : null;
         return TransferService.Build(Account, coins, to, amountSompi, mode, rate, Settings.FeePolicy, await CurrentMassPolicyAsync(ct));
+    }
+
+    /// <summary>Fee-mode fix: node fee buckets for the idle/busy decision. A failed read is not fatal: the quote falls back to MinimumRelay (old default) and says so.</summary>
+    private async Task<(FeeSnapshot? snapshot, string? error)> ReadFeeSnapshotAsync(FeeChoice choice, CancellationToken ct)
+    {
+        if (choice != FeeChoice.Auto) return (null, null);
+        try { return (await Node.GetFeeSnapshotAsync(ct), null); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            WalletLog.Warn("Fee estimate unavailable: " + ex.GetType().Name);
+            return (null, ex.GetType().Name);
+        }
+    }
+
+    /// <summary>Idle → MinimumRelay plan; busy → full-mass and cheap-queue plans for the user to choose (FeeDecision.BuildQuote).</summary>
+    public async Task<FeeQuote> QuoteTransferAsync(string to, ulong amountSompi, FeeChoice choice, CancellationToken ct = default)
+    {
+        var coins = await Node.GetCoinsAsync(Account.Address, ct);
+        var (snap, err) = await ReadFeeSnapshotAsync(choice, ct);
+        var mp = await CurrentMassPolicyAsync(ct);
+        return FeeDecision.BuildQuote(choice, snap, (mode, rate) => TransferService.Build(Account, coins, to, amountSompi, mode, rate, Settings.FeePolicy, mp), snapshotError: err);
+    }
+
+    public async Task<FeeQuote> QuoteSendMaxAsync(string to, FeeChoice choice, CancellationToken ct = default)
+    {
+        var coins = await Node.GetCoinsAsync(Account.Address, ct);
+        var (snap, err) = await ReadFeeSnapshotAsync(choice, ct);
+        var mp = await CurrentMassPolicyAsync(ct);
+        return FeeDecision.BuildQuote(choice, snap, (mode, rate) => TransferService.BuildSendMax(Account, coins, to, mode, rate, Settings.FeePolicy, mp), snapshotError: err);
+    }
+
+    public async Task<FeeQuote> QuoteAbsorbChangeAsync(string to, ChangeBlockedException blocked, FeeChoice choice, CancellationToken ct = default)
+    {
+        var coins = await Node.GetCoinsAsync(Account.Address, ct);
+        var use = coins.Where(c => blocked.Inputs.Contains(c.Outpoint)).ToArray();
+        if (use.Length != blocked.Inputs.Count) throw new TransferException("The coins of the blocked transfer changed; build the transfer again.");
+        var (snap, err) = await ReadFeeSnapshotAsync(choice, ct);
+        var mp = await CurrentMassPolicyAsync(ct);
+        return FeeDecision.BuildQuote(choice, snap, (mode, rate) => TransferService.BuildSendMax(Account, use, to, mode, rate, Settings.FeePolicy, mp), snapshotError: err);
     }
 
     private ulong _highestDaaSeen;
@@ -237,7 +278,7 @@ public sealed class WalletManager : IAsyncDisposable
 
     /// <summary>G2 "add the remainder to the payment": spends exactly the blocked plan's inputs with no change output,
     /// so the leftover goes to the recipient instead of being burned as fee.</summary>
-    public async Task<TransferPlan> PrepareAbsorbChangeAsync(string to, ChangeBlockedException blocked, FeeMode mode, CancellationToken ct = default)
+    internal async Task<TransferPlan> PrepareAbsorbChangeAsync(string to, ChangeBlockedException blocked, FeeMode mode, CancellationToken ct = default)
     {
         var coins = await Node.GetCoinsAsync(Account.Address, ct);
         var use = coins.Where(c => blocked.Inputs.Contains(c.Outpoint)).ToArray();
@@ -247,18 +288,20 @@ public sealed class WalletManager : IAsyncDisposable
     }
 
     /// <summary>N2: Send max — amount = spendable balance − fee, no change output.</summary>
-    public async Task<TransferPlan> PrepareSendMaxAsync(string to, FeeMode mode, CancellationToken ct = default)
+    internal async Task<TransferPlan> PrepareSendMaxAsync(string to, FeeMode mode, CancellationToken ct = default)
     {
         var coins = await Node.GetCoinsAsync(Account.Address, ct);
         double? rate = mode == FeeMode.NodeEstimate ? await Node.GetNormalFeeRateAsync(ct) : null;
         return TransferService.BuildSendMax(Account, coins, to, mode, rate, Settings.FeePolicy, await CurrentMassPolicyAsync(ct));
     }
 
-    public async Task<string> BroadcastAsync(TransferPlan plan, bool userConfirmed, CancellationToken ct = default, bool warningsAcknowledged = false)
+    /// <summary>Built-fee check (FeeDecision.CheckBuilt) is enforced by TransferService.BroadcastAsync before anything is submitted.</summary>
+    public async Task<string> BroadcastAsync(TransferPlan plan, bool userConfirmed, CancellationToken ct = default, bool warningsAcknowledged = false,
+        bool feeIncreaseAcknowledged = false)
     {
         var st = await Node.GetStatusAsync(ct);
         string id;
-        try { id = await TransferService.BroadcastAsync(Node, plan, userConfirmed, ct, warningsAcknowledged); }
+        try { id = await TransferService.BroadcastAsync(Node, plan, userConfirmed, ct, warningsAcknowledged, feeIncreaseAcknowledged); }
         catch (TransferStatusUnknownException ex)
         {
             // Track it anyway so Recheck can resolve Accepted/Dropped.

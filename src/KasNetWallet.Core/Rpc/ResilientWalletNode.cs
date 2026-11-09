@@ -108,6 +108,7 @@ public sealed class ResilientWalletNode : IWalletNode
     public Task<Money> GetBalanceAsync(string a, CancellationToken ct = default) => Run((n, t) => n.GetBalanceAsync(a, t), true, ct);
     public Task<IReadOnlyList<Coin>> GetCoinsAsync(string a, CancellationToken ct = default) => Run((n, t) => n.GetCoinsAsync(a, t), true, ct);
     public Task<double?> GetNormalFeeRateAsync(CancellationToken ct = default) => Run((n, t) => n.GetNormalFeeRateAsync(t), true, ct);
+    public Task<Transfer.FeeSnapshot?> GetFeeSnapshotAsync(CancellationToken ct = default) => Run((n, t) => n.GetFeeSnapshotAsync(t), true, ct);
     public Task<string> SubmitAsync(Transaction tx, CancellationToken ct = default) => Run((n, t) => n.SubmitAsync(tx, t), false, ct);
     public ValueTask DisposeAsync() => new(DropAsync());
 }

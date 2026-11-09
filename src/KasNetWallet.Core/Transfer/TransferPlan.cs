@@ -7,8 +7,10 @@ public sealed class TransferPlan
 {
     internal TransferPlan(Transaction tx, WalletNetwork network, string from, string to, ulong amountSompi, ulong feeSompi,
         ulong changeSompi, ulong inputSompi, int inputCount, ulong mass, ulong foldedChangeSompi, IReadOnlyList<string> warnings,
-        bool isSendMax, int addedInputs, int availableCoins, ulong expectedFeeSompi)
+        bool isSendMax, int addedInputs, int availableCoins, ulong expectedFeeSompi,
+        FeeMode feeMode = FeeMode.MinimumRelay, ulong feeRate = 0, ulong feeMass = 0)
     {
+        FeeMode = feeMode; FeeRate = feeRate; FeeMass = feeMass;
         Transaction = tx; Network = network; From = from; To = to; AmountSompi = amountSompi; FeeSompi = feeSompi;
         ChangeSompi = changeSompi; InputSompi = inputSompi; InputCount = inputCount; Mass = mass;
         FoldedChangeSompi = foldedChangeSompi; Warnings = warnings; IsSendMax = isSendMax; AddedInputsForChange = addedInputs;
@@ -36,6 +38,17 @@ public sealed class TransferPlan
     public bool IsSendMax { get; }
     public int AddedInputsForChange { get; }
     public int AvailableCoins { get; }
+    /// <summary>Fee mode the transaction was built with.</summary>
+    public FeeMode FeeMode { get; }
+    /// <summary>Fee rate (sompi/gram) used for the build.</summary>
+    public ulong FeeRate { get; }
+    /// <summary>Full fee mass (max of compute, normalized transient, normalized storage) of the built transaction.</summary>
+    public ulong FeeMass { get; }
+    /// <summary>
+    /// Fee the user is shown first and confirms. MinimumRelay: the built fee (summary dialog). FullMass / NodeEstimate (busy-network quote):
+    /// the estimate rate × mass without folding (<see cref="ExpectedFeeSompi"/>). Broadcast re-checks the actual built fee against it.
+    /// </summary>
+    public ulong QuotedFeeSompi => FeeMode == FeeMode.MinimumRelay ? FeeSompi : ExpectedFeeSompi;
     /// <summary>Must be acknowledged by the user (second confirmation) before broadcast.</summary>
     public IReadOnlyList<string> Warnings { get; }
 

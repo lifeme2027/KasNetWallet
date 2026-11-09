@@ -61,6 +61,14 @@ public sealed class WrpcWalletNode : IWalletNode
         return est.PriorityBucket?.Feerate;
     }
 
+    /// <summary>Fee-mode fix: reads every bucket so "idle" means priority, normal and low are all at 100 (not only NormalBuckets[0]).</summary>
+    public async Task<Transfer.FeeSnapshot?> GetFeeSnapshotAsync(CancellationToken ct = default)
+    {
+        var est = await _rpc.GetFeeEstimateAsync(ct).ConfigureAwait(false);
+        var s = new Transfer.FeeSnapshot(est.PriorityBucket?.Feerate, est.NormalBuckets.Select(b => b.Feerate).ToArray(), est.LowBuckets.Select(b => b.Feerate).ToArray());
+        return s.IsEmpty ? null : s;
+    }
+
     public async Task<string> SubmitAsync(Transaction tx, CancellationToken ct = default) =>
         (await _rpc.SubmitTransactionAsync(tx, false, ct).ConfigureAwait(false)).ToString();
 
