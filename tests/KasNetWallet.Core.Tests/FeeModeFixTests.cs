@@ -330,8 +330,15 @@ public class FeeModeFixTests
     {
         using var acc = Tn();
         var coins = new[] { TestData.FakeCoin(acc.Address, 15_000_000, 7) };
-        var ex = Assert.ThrowsAny<TransferException>(() => TransferService.Build(acc, coins, TestData.AbandonTestnet, 2_010_000, mode, rate, massPolicy: Post));
+        var ex = Assert.Throws<TransferException>(() => TransferService.Build(acc, coins, TestData.AbandonTestnet, 2_010_000, mode, rate, massPolicy: Post));
+        Assert.IsNotType<ChangeBlockedException>(ex);
         Assert.Null(ex.FriendlyNotice);
+        Assert.Contains("Amount too small", ex.Message);
+        Assert.Contains("storage mass", ex.Message);
+        Assert.Contains("Send at least about", ex.Message);
+        // This path is the unwrapped storage-mass error (amount 0.0201 > 0.02, no FriendlyNotice).
+        // The wrapped "Details: Amount too small" form is asserted in Build_AtOrBelow0_02_WithChange_FriendlyNotice.
+        Assert.DoesNotContain("Details:", ex.Message);
     }
 
     [Fact]
@@ -403,8 +410,14 @@ public class FeeModeFixTests
         var coins = new[] { TestData.FakeCoin(acc.Address, Kas1, 7) };
         var p = TransferService.Build(acc, coins, TestData.AbandonTestnet, 20_000_000, massPolicy: Post);
         Assert.Equal(203_600UL, p.FeeSompi);
-        Assert.Equal(BuiltFeeOutcome.Ok, FeeDecision.CheckBuilt(p, 201_585).Outcome);        // 201585 + 2015 = 203600
-        Assert.Equal(BuiltFeeOutcome.Reconfirm, FeeDecision.CheckBuilt(p, 201_584).Outcome); // 201584 + 2015 < 203600
+        const ulong exactConfirmed = 201_585;          // confirmed + Tolerance(confirmed) == actual (exact threshold)
+        const ulong thresholdPlusOneConfirmed = 201_584; // confirmed + Tolerance(confirmed) + 1 == actual
+        Assert.Equal(2_015UL, FeeDecision.Tolerance(exactConfirmed));
+        Assert.Equal(2_015UL, FeeDecision.Tolerance(thresholdPlusOneConfirmed));
+        Assert.Equal(p.FeeSompi, exactConfirmed + FeeDecision.Tolerance(exactConfirmed));
+        Assert.Equal(p.FeeSompi, thresholdPlusOneConfirmed + FeeDecision.Tolerance(thresholdPlusOneConfirmed) + 1);
+        Assert.Equal(BuiltFeeOutcome.Ok, FeeDecision.CheckBuilt(p, exactConfirmed).Outcome);
+        Assert.Equal(BuiltFeeOutcome.Reconfirm, FeeDecision.CheckBuilt(p, thresholdPlusOneConfirmed).Outcome);
     }
 
     [Fact]
@@ -417,6 +430,35 @@ public class FeeModeFixTests
         var idle = TransferService.Build(acc, coins, TestData.AbandonTestnet, 99_000_000, massPolicy: Post);
         Assert.True(idle.FoldedChangeSompi > 0); // idle folding is covered by the G2 warning, confirmed in the summary
         Assert.Equal(idle.FeeSompi, idle.QuotedFeeSompi);
+        Assert.Equal(BuiltFeeOutcome.Ok, FeeDecision.CheckBuilt(idle, idle.QuotedFeeSompi).Outcome);
+    }
+
+    // Idle MinimumRelay: folded change is already in the summary fee, so CheckBuilt stays Ok
+    // (no FeeReconfirmRequiredException). The existing G2 fold warning still blocks broadcast
+    // until warningsAcknowledged is set (D35).
+    [Fact]
+    public async Task Broadcast_IdleFoldedChange_UsesExistingFoldWarning_NotFeeReconfirm()
+    {
+        using var acc = Tn();
+        var coins = new[] { TestData.FakeCoin(acc.Address, Kas1, 7) };
+        var plan = TransferService.Build(acc, coins, TestData.AbandonTestnet, 99_000_000, massPolicy: Post);
+        Assert.Equal(FeeMode.MinimumRelay, plan.FeeMode);
+        Assert.True(plan.FoldedChangeSompi > TransferService.FoldToleranceSompi);
+        Assert.Equal(plan.FeeSompi, plan.QuotedFeeSompi);
+        Assert.Equal(BuiltFeeOutcome.Ok, FeeDecision.CheckBuilt(plan, plan.QuotedFeeSompi).Outcome);
+        Assert.Contains(plan.Warnings, w => w.Contains("ADDED TO THE FEE", StringComparison.Ordinal));
+
+        var node = new TransferTests.FakeNode("testnet-10");
+        var denied = await Assert.ThrowsAsync<TransferException>(
+            () => TransferService.BroadcastAsync(node, plan, true, warningsAcknowledged: false, feeIncreaseAcknowledged: true));
+        Assert.IsNotType<FeeReconfirmRequiredException>(denied);
+        Assert.Contains("fee warnings that must be acknowledged", denied.Message);
+        Assert.Equal(0, node.Submitted);
+        Assert.False(plan.Broadcast);
+
+        await TransferService.BroadcastAsync(node, plan, true, warningsAcknowledged: true, feeIncreaseAcknowledged: false);
+        Assert.Equal(1, node.Submitted);
+        Assert.True(plan.Broadcast);
     }
 
     // ---------- L1: broadcast enforces the built-fee check (not only the UI) ----------
