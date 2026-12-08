@@ -2,6 +2,7 @@ using KasNetWallet.Core;
 using KasNetWallet.Core.Rpc;
 using KasNetWallet.Core.Transfer;
 using NKaspa;
+using NKaspa.RPC;
 using Xunit;
 
 namespace KasNetWallet.Core.Tests;
@@ -23,6 +24,7 @@ public class Retest0c7e556Tests
         public Task<Money> GetBalanceAsync(string a, CancellationToken ct = default) => throw new InvalidOperationException("WebSocket is not connected.");
         public Task<IReadOnlyList<Coin>> GetCoinsAsync(string a, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<double?> GetNormalFeeRateAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<RpcFeeEstimate> GetFeeEstimateAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<string> SubmitAsync(Transaction tx, CancellationToken ct = default) => throw new NotSupportedException();
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

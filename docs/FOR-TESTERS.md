@@ -1,5 +1,7 @@
 # For testers — KasNet Wallet 0.1.0 (alpha)
 
+Product version 0.12.0 (tag `v0.12.0`) adds `src/KasNetWallet.Cli`. The zip names below stay as the record of the 0.1.0 tester builds.
+
 Answers to section 5 of `testcases/kaspa-desktop-wallet.md`. They are based on the actual code at this commit. **TBD** items are also tracked in `docs/DECISIONS.md` (mostly D11, D12, D14).
 Times are Asia/Shanghai (UTC+8).
 

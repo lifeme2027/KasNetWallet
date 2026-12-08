@@ -1,3 +1,4 @@
+using System.Text;
 using NKaspa;
 using NKaspa.Policy;
 using KasNetWallet.Core.Rpc;
@@ -338,6 +339,83 @@ public static class TransferService
             warnings.Add($"High fee: {Kas.Format(b.Fee)} KAS is more than {Kas.Format(abs)} KAS (max of {Kas.Format(policy.WarnFloorSompi)} KAS and {policy.WarnPercent:0.##}% of the amount). The fee rate itself is normal ({effRate:0} sompi/gram); the fee is high because of the transaction size.");
         return new TransferPlan(b.Tx, c.Account.Network, c.Account.Address, c.Payee.ToString(), amountSompi, b.Fee, b.Change, b.InSum, b.Tx.Inputs.Count,
             b.RelayMass, folded, warnings, sendMax, addedInputs, availableCoins, b.Expected);
+    }
+
+    /// <summary>
+    /// Same payment as <see cref="Build(HdAccount, IReadOnlyList{Coin}, string, ulong, FeeMode, double?, FeePolicy?, MassPolicy)"/>,
+    /// with <paramref name="payload"/> committed before the inputs are signed.
+    /// The fee is raised until it covers the payload mass.
+    /// </summary>
+    public static TransferPlan BuildWithPayload(HdAccount account, IReadOnlyList<Coin> coins, string to, ulong amountSompi, byte[] payload,
+        FeeMode mode = FeeMode.MinimumRelay, double? nodeFeeRate = null, FeePolicy? feePolicy = null, MassPolicy? massPolicy = null)
+    {
+        if (payload is null) throw new ArgumentNullException(nameof(payload));
+        if (payload.Length is 0 or > 1024) throw new TransferException("Payload must be 1 to 1024 bytes.");
+        var c = Prepare(account, coins, to, mode, nodeFeeRate, massPolicy);
+        if (amountSompi < MinPaymentSompi) throw new TransferException($"Amount below minimum {Kas.Format(MinPaymentSompi)} KAS.");
+        ulong total = 0;
+        foreach (var x in c.Ordered) total = checked(total + x.Amount.Sompi);
+        if (amountSompi >= total)
+            throw new TransferException($"Amount plus fee exceeds your balance ({Kas.Format(total)} KAS). Use Send max to send everything minus the fee.");
+
+        ulong? fee = null;
+        Built? built = null;
+        string? err = null;
+        for (var i = 0; i < 5; i++)
+        {
+            built = TryBuildPayload(c, c.Ordered, amountSompi, payload, fee, out err);
+            if (built is null || built.Fee >= built.Expected)
+                break;
+            if (fee == built.Expected)
+                break;
+            fee = built.Expected;
+            built = null;
+        }
+
+        if (built is null)
+        {
+            err ??= "unknown error";
+            if (err.Contains("Not enough funds", StringComparison.OrdinalIgnoreCase))
+                throw new TransferException($"Amount plus fee exceeds your balance ({Kas.Format(total)} KAS). Use Send max to send everything minus the fee.");
+            if (err.Contains("mass", StringComparison.OrdinalIgnoreCase) && amountSompi < SmallAmountThreshold(c))
+                throw new TransferException(SmallAmountText(c, amountSompi));
+            throw new TransferException(err.StartsWith("Transaction mass", StringComparison.Ordinal) ? err : "Could not build transaction: " + err);
+        }
+        if (built.Fee < built.Expected)
+            throw new TransferException("Could not build transaction: payload fee did not converge.");
+        if (built.Folded >= FoldBlockThreshold(built.MinimumChange))
+        {
+            var suggested = SuggestLowerAmount(account, coins, to, amountSompi, built.MinimumChange, mode, nodeFeeRate, feePolicy, massPolicy);
+            var inputs = built.Tx.Inputs.Select(i => i.PreviousOutpoint).ToArray();
+            throw new ChangeBlockedException(ChangeBlockedText(built.Folded, suggested, c.Ordered.Length == 1), suggested, inputs, built.Folded);
+        }
+        var utf = Encoding.UTF8.GetString(built.Tx.Payload);
+        if (!utf.StartsWith(AnchorPayload.Prefix, StringComparison.Ordinal) || utf.Length < AnchorPayload.Prefix.Length + 64)
+            throw new TransferException("Built transaction is missing the anchor payload.");
+        return Finish(c, built, amountSompi, feePolicy ?? FeePolicy.Default, false, 0, coins.Count);
+    }
+
+    private static Built? TryBuildPayload(Ctx c, IEnumerable<Coin> pool, ulong amountSompi, byte[] payload, ulong? explicitFee, out string? error)
+    {
+        error = null;
+        var b = NewBuilder(c, pool).Send(c.Payee, Money.FromSompi(amountSompi));
+        if (explicitFee is ulong fee) b.SendFees(Money.FromSompi(fee));
+        else ApplyFeeMode(c, b);
+        Transaction tx;
+        try { tx = b.BuildTransaction(sign: false); }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        { error = ex.Message; return null; }
+        tx.Payload = payload;
+        for (var i = 0; i < tx.Inputs.Count; i++)
+        {
+            var coin = c.Ordered.FirstOrDefault(x => x.Outpoint.Equals(tx.Inputs[i].PreviousOutpoint))
+                       ?? throw new TransferException("Input is not one of the wallet's coins.");
+            if (tx.Version == 0)
+                tx.Inputs[i].SigOpCount = 1;
+            tx.SignInput(i, c.Account.Key, coin.Utxo);
+        }
+        try { return Verify(c, b, tx, amountSompi, allowChange: true); }
+        catch (TransferException ex) { error = ex.Message; return null; }
     }
 
     /// <summary>Submits only when the caller passes <paramref name="userConfirmed"/>=true and the node's network matches.</summary>

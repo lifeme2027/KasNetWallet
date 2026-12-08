@@ -4,6 +4,7 @@ using KasNetWallet.Core.Rpc;
 using KasNetWallet.Core.Tracking;
 using KasNetWallet.Core.Transfer;
 using NKaspa;
+using NKaspa.RPC;
 
 namespace KasNetWallet.Core.Tests;
 
@@ -126,6 +127,7 @@ public class ResilienceTests
         public Task<Money> GetBalanceAsync(string a, CancellationToken ct = default) => Task.FromResult(Money.FromSompi(1));
         public Task<IReadOnlyList<Coin>> GetCoinsAsync(string a, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Coin>>(Array.Empty<Coin>());
         public Task<double?> GetNormalFeeRateAsync(CancellationToken ct = default) => Task.FromResult<double?>(1);
+        public Task<RpcFeeEstimate> GetFeeEstimateAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<string> SubmitAsync(Transaction tx, CancellationToken ct = default) { Submits++; throw new IOException("dropped"); }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -136,6 +138,7 @@ public class ResilienceTests
         public Task<Money> GetBalanceAsync(string a, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<Coin>> GetCoinsAsync(string a, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<double?> GetNormalFeeRateAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<RpcFeeEstimate> GetFeeEstimateAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<string> SubmitAsync(Transaction tx, CancellationToken ct = default) => throw new NotSupportedException();
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

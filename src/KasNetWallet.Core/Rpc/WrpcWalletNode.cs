@@ -1,3 +1,4 @@
+using System.Globalization;
 using NKaspa;
 using NKaspa.RPC;
 
@@ -8,6 +9,7 @@ public sealed class WrpcWalletNode : IWalletNode
 {
     private readonly KaspaWebSocketChannel? _channel;
     private readonly IKaspaRpcClient _rpc;
+    private long _lookupId = 1_000_000_000;
 
     private WrpcWalletNode(KaspaWebSocketChannel? channel, IKaspaRpcClient rpc)
     {
@@ -56,13 +58,31 @@ public sealed class WrpcWalletNode : IWalletNode
 
     public async Task<double?> GetNormalFeeRateAsync(CancellationToken ct = default)
     {
-        var est = await _rpc.GetFeeEstimateAsync(ct).ConfigureAwait(false);
+        var est = await GetFeeEstimateAsync(ct).ConfigureAwait(false);
         if (est.NormalBuckets.Count > 0) return est.NormalBuckets[0].Feerate;
         return est.PriorityBucket?.Feerate;
     }
 
+    public Task<RpcFeeEstimate> GetFeeEstimateAsync(CancellationToken ct = default) =>
+        _rpc.GetFeeEstimateAsync(ct);
+
     public async Task<string> SubmitAsync(Transaction tx, CancellationToken ct = default) =>
         (await _rpc.SubmitTransactionAsync(tx, false, ct).ConfigureAwait(false)).ToString();
+
+    public async Task<WalletTxLookup> GetTransactionAsync(string txId, CancellationToken ct = default)
+    {
+        if (_channel is null)
+            throw new NotSupportedException();
+        var id = (txId ?? "").Trim().ToLowerInvariant();
+        if (id.Length != 64 || id.Any(c => !Uri.IsHexDigit(c)))
+            throw new FormatException("Transaction id must be 64 hexadecimal characters.");
+        var requestId = Interlocked.Increment(ref _lookupId);
+        var request = "{\"id\":" + requestId.ToString(CultureInfo.InvariantCulture)
+            + ",\"method\":\"getTransaction\",\"params\":{\"transactionId\":\"" + id
+            + "\",\"includeTransactionVerboseData\":true}}";
+        var response = await _channel.ExchangeAsync(request, ct).ConfigureAwait(false);
+        return WalletTxLookup.Parse(id, response);
+    }
 
     public ValueTask DisposeAsync() => _channel?.DisposeAsync() ?? ValueTask.CompletedTask;
 }

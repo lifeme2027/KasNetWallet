@@ -1,8 +1,9 @@
+using System.Security.Cryptography;
+using System.Text;
 using KasNetWallet.Core.Keystore;
 using KasNetWallet.Core.Rpc;
 using KasNetWallet.Core.Transfer;
 using KasNetWallet.Core.Tracking;
-using System.Text;
 
 namespace KasNetWallet.Core;
 
@@ -151,6 +152,83 @@ public sealed class WalletManager : IAsyncDisposable
         _account = null;
     }
 
+    public string SessionPath => Path.Combine(Directory, $"session.{Settings.Network.ToString().ToLowerInvariant()}.bin");
+
+    /// <summary>True when a previous unlock is still inside <see cref="UnlockSession.Lifetime"/>.</summary>
+    public bool SessionOpen => UnlockSession.IsOpen(SessionPath, DateTimeOffset.UtcNow);
+
+    /// <summary>Stores the unlocked receive key for this Windows user. The keystore password is still required to create it.</summary>
+    public DateTimeOffset SaveSession(TimeSpan lifetime)
+    {
+        if (lifetime <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(lifetime));
+        return SaveSessionUntil(DateTimeOffset.UtcNow.Add(lifetime));
+    }
+
+    internal DateTimeOffset SaveSessionUntil(DateTimeOffset until)
+    {
+        var secret = Account.Key.ToBytes();
+        try
+        {
+            UnlockSession.Write(SessionPath, Address ?? throw new InvalidOperationException("No wallet."), secret, until);
+            return until;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(secret);
+        }
+    }
+
+    /// <summary>Loads a live session. A missing, expired, or mismatched session stays locked.</summary>
+    public bool TryResumeSession()
+    {
+        if (IsUnlocked) return true;
+        if (!KeystoreExists) return false;
+        byte[]? secret = null;
+        try
+        {
+            if (!UnlockSession.TryRead(SessionPath, DateTimeOffset.UtcNow, out secret, out var address, out _))
+                return false;
+            var account = HdAccount.FromPrivateKey(secret, Settings.Network);
+            var expected = Address;
+            if (!string.Equals(account.Address, address, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(account.Address, expected, StringComparison.OrdinalIgnoreCase))
+            {
+                account.Dispose();
+                UnlockSession.Delete(SessionPath);
+                return false;
+            }
+            Lock();
+            _account = account;
+            return true;
+        }
+        catch (Exception ex) when (ex is CryptographicException or InvalidDataException or IOException or ArgumentException)
+        {
+            UnlockSession.Delete(SessionPath);
+            return false;
+        }
+        finally
+        {
+            if (secret is not null) CryptographicOperations.ZeroMemory(secret);
+        }
+    }
+
+    public void ClearSession()
+    {
+        Lock();
+        UnlockSession.Delete(SessionPath);
+    }
+
+    /// <summary>
+    /// Signs <paramref name="message"/> with the unlocked receive key.
+    /// The digest is NKaspa personal-message signing (Kasware).
+    /// Returns the 64-byte Schnorr signature as lowercase hex. Does not broadcast.
+    /// </summary>
+    public string SignPersonalMessage(string message)
+    {
+        if (message is null) throw new ArgumentNullException(nameof(message));
+        return NKaspa.PersonalMessage.SignMessage(Account.Key, message).ToString();
+    }
+
     public async Task<NodeStatus> ConnectAsync(CancellationToken ct = default)
     {
         if (_node != null) await _node.DisposeAsync();
@@ -181,11 +259,18 @@ public sealed class WalletManager : IAsyncDisposable
         return (sum, coins.Count);
     }
 
-    public async Task<TransferPlan> PrepareTransferAsync(string to, ulong amountSompi, FeeMode mode, CancellationToken ct = default)
+    public async Task<TransferPlan> PrepareTransferAsync(string to, ulong amountSompi, FeeMode mode, CancellationToken ct = default, double? feeRateSompiPerGram = null)
     {
         var coins = await Node.GetCoinsAsync(Account.Address, ct);
-        double? rate = mode == FeeMode.NodeEstimate ? await Node.GetNormalFeeRateAsync(ct) : null;
+        double? rate = feeRateSompiPerGram ?? (mode == FeeMode.NodeEstimate ? await Node.GetNormalFeeRateAsync(ct) : null);
         return TransferService.Build(Account, coins, to, amountSompi, mode, rate, Settings.FeePolicy, await CurrentMassPolicyAsync(ct));
+    }
+
+    public async Task<TransferPlan> PreparePayloadAsync(string to, ulong amountSompi, byte[] payload, CancellationToken ct = default, double? feeRateSompiPerGram = null)
+    {
+        var coins = await Node.GetCoinsAsync(Account.Address, ct);
+        double? rate = feeRateSompiPerGram ?? await Node.GetNormalFeeRateAsync(ct);
+        return TransferService.BuildWithPayload(Account, coins, to, amountSompi, payload, FeeMode.NodeEstimate, rate, Settings.FeePolicy, await CurrentMassPolicyAsync(ct));
     }
 
     private ulong _highestDaaSeen;
@@ -247,12 +332,20 @@ public sealed class WalletManager : IAsyncDisposable
     }
 
     /// <summary>N2: Send max — amount = spendable balance − fee, no change output.</summary>
-    public async Task<TransferPlan> PrepareSendMaxAsync(string to, FeeMode mode, CancellationToken ct = default)
+    public async Task<TransferPlan> PrepareSendMaxAsync(string to, FeeMode mode, CancellationToken ct = default, double? feeRateSompiPerGram = null)
     {
         var coins = await Node.GetCoinsAsync(Account.Address, ct);
-        double? rate = mode == FeeMode.NodeEstimate ? await Node.GetNormalFeeRateAsync(ct) : null;
+        double? rate = feeRateSompiPerGram ?? (mode == FeeMode.NodeEstimate ? await Node.GetNormalFeeRateAsync(ct) : null);
         return TransferService.BuildSendMax(Account, coins, to, mode, rate, Settings.FeePolicy, await CurrentMassPolicyAsync(ct));
     }
+
+    public Task<NKaspa.RPC.RpcFeeEstimate> FeeEstimateAsync(CancellationToken ct = default) => Node.GetFeeEstimateAsync(ct);
+
+    public Task<Rpc.NodeStatus> NodeStatusAsync(CancellationToken ct = default) => Node.GetStatusAsync(ct);
+
+    public Task<NKaspa.Money> BalanceOfAsync(string address, CancellationToken ct = default) => Node.GetBalanceAsync(address, ct);
+
+    public Task<WalletTxLookup> TransactionAsync(string txId, CancellationToken ct = default) => Node.GetTransactionAsync(txId, ct);
 
     public async Task<string> BroadcastAsync(TransferPlan plan, bool userConfirmed, CancellationToken ct = default, bool warningsAcknowledged = false)
     {

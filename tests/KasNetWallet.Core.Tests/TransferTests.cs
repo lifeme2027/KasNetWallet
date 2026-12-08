@@ -2,6 +2,7 @@ using KasNetWallet.Core;
 using KasNetWallet.Core.Rpc;
 using KasNetWallet.Core.Transfer;
 using NKaspa;
+using NKaspa.RPC;
 
 namespace KasNetWallet.Core.Tests;
 
@@ -131,6 +132,7 @@ public class TransferTests
         public Task<Money> GetBalanceAsync(string address, CancellationToken ct = default) => Task.FromResult(Money.FromSompi(0));
         public Task<IReadOnlyList<Coin>> GetCoinsAsync(string address, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Coin>>(Array.Empty<Coin>());
         public Task<double?> GetNormalFeeRateAsync(CancellationToken ct = default) => Task.FromResult<double?>(1);
+        public Task<RpcFeeEstimate> GetFeeEstimateAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<string> SubmitAsync(Transaction tx, CancellationToken ct = default) { Submitted++; return Task.FromResult(tx.GetId().ToString()); }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

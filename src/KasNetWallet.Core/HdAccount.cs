@@ -39,6 +39,10 @@ public sealed class HdAccount : IDisposable
         return new HdAccount(receive.PrivateKey, network);
     }
 
+    /// <summary>Adopts a 32-byte receive key. The buffer is copied.</summary>
+    internal static HdAccount FromPrivateKey(ReadOnlySpan<byte> secret, WalletNetwork network) =>
+        new(new Key(secret), network);
+
     /// <summary>Address only, without keeping the key alive.</summary>
     public static string DeriveAddress(string mnemonic, WalletNetwork network, string? bip39Passphrase = null)
     {

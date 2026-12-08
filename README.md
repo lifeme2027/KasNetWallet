@@ -1,11 +1,11 @@
-# KasNet Wallet (MVP, alpha)
+# KasNet Wallet 0.12.0
 
-A Windows (WinForms, .NET 8) desktop wallet for Kaspa. It is a UI plus a thin Core layer over [NKaspa](https://github.com/lifeme2027/NKaspa).
+A Windows wallet for Kaspa: a WinForms desktop app and `KasNetWallet.Cli`, both on .NET 8. They share a thin Core layer over [NKaspa](https://github.com/lifeme2027/NKaspa). The public skill packages are in [KasNet-Wallet-Skills](https://github.com/lifeme2027/KasNet-Wallet-Skills), tag `v0.12.0`.
 
 > Alpha software. It is not audited and comes with no warranty. It makes no promise about the safety of funds or any other outcome. Mainnet is the default and uses real KAS; test with small amounts. You are responsible for backing up your recovery phrase.
 
 ## Scope boundary
-- **This repo:** WinForms UI plus `KasNetWallet.Core`, a thin wallet layer (keystore, account, transfer flow, node wrapper). All Kaspa primitives come from NKaspa: BIP39/BIP32, addresses, tx building, sighash, Schnorr signing, mass/fees, and wRPC.
+- **This repo:** WinForms UI, `KasNetWallet.Cli`, and `KasNetWallet.Core`, a thin wallet layer (keystore, account, transfer flow, node wrapper, personal-message signing). All Kaspa primitives come from NKaspa: BIP39/BIP32, addresses, tx building, sighash, Schnorr signing, mass/fees, and wRPC.
 - **NKaspa:** the protocol library. It is consumed as the NuGet package `NKaspa` 0.1.11-alpha from nuget.org and never forked or modified here. Gaps are written up in `docs/NKASPA-REQUESTS.md`.
 - **kaswallet (.NET port):** the CLI reference implementation. It was used only to check behavior: its independent derivation of the `abandon…about` vector matches NKaspa's output, which is pinned in the tests. Its code is not duplicated here, and this repo is not a replacement for kaspadotnet/kaswallet.
 
@@ -19,8 +19,11 @@ src/KasNetWallet.Core/            # net8.0 class library
   Keystore/                      # AES-256-GCM + Argon2id encrypted keystore
   Rpc/                           # IWalletNode + wRPC (NKaspa KaspaWebSocketChannel/KaspaWrpcJsonClient)
   Transfer/                      # build/sign/verify, confirm-gated broadcast, KAS formatting
-  WalletManager.cs               # facade used by the UI
+  WalletManager.cs               # facade used by the UI and the CLI
+  AnchorPayload.cs               # TUWE1: content-hash payload and its pay floor
+  PaymentLink.cs                 # kaspa: payment link
   WalletNetwork.cs, WalletSettings.cs
+src/KasNetWallet.Cli/             # net8.0 command line (password from KASNET_WALLET_PASSWORD only)
 src/KasNetWallet.WinForms/        # net8.0-windows UI (clean-room)
   StartForm, MnemonicForm, PasswordForm, MainForm, Theme
 tests/KasNetWallet.Core.Tests/    # xUnit, fully offline
@@ -48,8 +51,9 @@ Prerequisites: .NET 8 SDK and access to nuget.org. NKaspa is restored as a NuGet
 dotnet restore
 dotnet test                                      # Core tests (Linux/macOS/Windows)
 dotnet run --project src/KasNetWallet.WinForms    # Windows only
+dotnet build src/KasNetWallet.Cli -c Release      # KasNetWallet.Cli
 ```
-`EnableWindowsTargeting=true` lets the WinForms project build on Linux. It only runs on Windows.
+`EnableWindowsTargeting=true` lets the WinForms project build on Linux. It only runs on Windows. The CLI runs on the same machines as the Core tests. Its password comes only from the environment variable `KASNET_WALLET_PASSWORD`.
 
 ## Third-party notices
 - NKaspa 0.1.11-alpha: MIT, © NKaspa contributors (NuGet package, not vendored).

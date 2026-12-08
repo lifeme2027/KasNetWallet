@@ -296,3 +296,10 @@ Supersedes D10 (default testnet-10 and mainnet gate), the mainnet send warning, 
 - Tip at upload: 4767933333d0a3cee6d9960efb10998ff0f4a81c.
 - No keystore format change; Borsh factory and message-sign UI deferred.
 - Actions stay disabled; push only after jun approval.
+
+## D35 - KasNetWallet 0.12.0 command-line wallet (2026-12-08)
+
+- Product version is 0.12.0. The git tag is `v0.12.0`. NKaspa stays at NuGet 0.1.11-alpha. The Argon2id keystore format is unchanged.
+- `KasNetWallet.Cli` adds status, unlock, lock, generate-mnemonic, create, import, balance, info, fees, uri, sign, anchor, tx, and send. The password is read only from the environment variable `KASNET_WALLET_PASSWORD`.
+- `sign` returns a Kasware personal-message signature of the exact bytes it is given. `anchor` pays this wallet's own address with payload `TUWE1:` plus a 64-hex content hash. `tx` reports whether that transaction is confirmed.
+- Public skill packages are in https://github.com/lifeme2027/KasNet-Wallet-Skills at the same tag. This repository does not store a machine-local skill path.
