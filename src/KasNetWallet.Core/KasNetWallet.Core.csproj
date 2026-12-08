@@ -16,7 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="NKaspa" Version="0.1.11-alpha" />
+    <PackageReference Include="NKaspa" Version="0.1.12-alpha" />
   </ItemGroup>
 
 </Project>

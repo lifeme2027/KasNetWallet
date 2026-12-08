@@ -316,3 +316,10 @@ Supersedes D10 (default testnet-10 and mainnet gate), the mainnet send warning, 
 - `PrepareTransferAsync` and `PrepareSendMaxAsync` stay public so the CLI can pass an explicit fee rate. The desktop UI still uses `Quote*Async`.
 - `sign` returns a Kasware personal-message signature of the exact bytes it is given. `anchor` pays this wallet's own address with payload `TUWE1:` plus a 64-hex content hash. `tx` reports whether that transaction is confirmed.
 - Public skill packages are in https://github.com/lifeme2027/KasNet-Wallet-Skills at the same tag. This repository does not store a machine-local skill path.
+
+## D37 - NKaspa via NuGet 0.1.12-alpha (2026-12-08)
+
+- Product version is 0.12.1. The git tag is `v0.12.1`. Tag `v0.12.0` stays on NKaspa 0.1.11-alpha.
+- KasNetWallet.Core PackageReference bumps 0.1.11-alpha to 0.1.12-alpha from nuget.org. NKaspa tag `v0.1.12-alpha` is `ed9d5072f4f84cb2fcfc8b988628a145a05d5cab`.
+- The Argon2id keystore stays. NKaspa's PBKDF2 `WalletKeystore` is not used.
+- 0.1.12 adds UTXO DAA depth and `ExtPubKey.Parse(string, Network)`. This wallet does not call them. Storage-mass failures can now report `MassExceeded` instead of `ChangeUnfoldable`; the wallet still matches the exception text.
