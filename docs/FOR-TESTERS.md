@@ -151,7 +151,7 @@ Times are Asia/Shanghai (UTC+8).
   - With `ToccataActive=false` the cap is 100000 (pre-Toccata); with `true` it is 500000.
   - The default is false (conservative). The Toccata activation status on testnet/mainnet is **TBD**.
   - Over the cap, the send is rejected with "consolidate UTXOs or send less".
-- **Fees:** MinimumRelay (100 sompi/gram, the NKaspa floor) or NodeEstimate (normal bucket).
+- **Fees (D35):** the drop-down is **Auto** (default) or **MinimumRelay**. Auto reads all node estimate tiers. Idle (all ≤ 100) → MinimumRelay (`SendMinimumRelayFee`, ≈0.002036 KAS for a typical 1-in/2-out). Busy → "Network busy — choose the fee": Yes = full-mass fee (storage included), No = cheap queue (relay mass only, hard to get into a block), Cancel = wait / change the amount. MinimumRelay forces the floor fee. Before sending, the wallet re-checks the **built** fee (inputs − outputs, folded change included); if it is higher than what you confirmed you get "Fee changed".
 - **No fixed-amount fee cap (retest N3).** Fees are checked as a *rate*. Abnormal fees produce a **warning**; you can still send after a second confirmation (broadcast is refused unless the warning was acknowledged).
   - "Abnormally high fee": total fee ÷ fee mass > `FeePolicy.RateMultiplier` (default 10) × max(node normal estimate, 100) sompi/gram.
   - "High fee": total fee > max(`FeePolicy.WarnFloorSompi` = 0.01 KAS, `FeePolicy.WarnPercent` = 1% of the amount), while the rate itself is normal (large tx).
@@ -169,10 +169,12 @@ Times are Asia/Shanghai (UTC+8).
 ## 11b. Round 3 (retest-2) behaviour
 
 - **Fee 100 vs 101 sompi/gram (R3-5):**
-  - *Minimum relay* mode charges compute mass only.
-  - *Node estimate* mode charges rate × (compute + storage mass). For small amounts, storage mass dominates.
-  - A fee ≥ 50 % of the amount shows "Abnormally high fee relative to the amount", which must be acknowledged.
-  - Example: 0.13 KAS from a 1 KAS UTXO.
+  - MinimumRelay and the busy "cheap queue" charge **relay mass** × rate (D23). Only the busy-network full-mass option (D35) charges fee mass (storage included), after you confirm it.
+  - The idle/busy decision reads every tier (priority, normal, low); the busy rate is NormalBuckets[0] (D35).
+  - **With change, payments ≤ 0.02 KAS never build**; you get "Amount too small to send with change".
+  - Historical: before D23, NodeEstimate used fee mass (storage included).
+  - A **built** fee ≥ 50 % of the amount shows "Abnormally high fee relative to the amount" (ack required). Watch for change folded into the fee.
+  - Example: 0.13 KAS from a 1 KAS UTXO (mass-limit / change path).
 - **Send max with too many UTXOs (R3-7):** the wallet uses as many of the largest UTXOs as exactly fit the mass limit. A warning then says "Only N of M UTXOs fit … X KAS will STAY". To consolidate, Send max to your own address until 1 UTXO is left.
 - **Very small amounts (R3-4):** "Amount too small … storage mass (KIP-9)". At the 100,000 mass cap the practical minimum is about 0.1–0.2 KAS.
 - **Unlock state not writable (R3-1):** e.g. a read-only file or folder, or a directory with the same name. After a wrong password the strictest 30 s delay applies to every attempt, and a notice says the counter could not be saved. Note: as root/Administrator a 0400 file is still writable, so use a directory named `unlock-state.testnet10.json` in the wallet folder to test this.
@@ -227,7 +229,7 @@ The old `MaxFeeFloorSompi`/`MaxFeePercent` keys are ignored.
 1. **G1**
    - Have both `%APPDATA%\KasNetWallet` and `%APPDATA%\KaspaDesktopWallet`, with a wallet only in the old one. Start the app: you should get "Old wallet folder found", and Import should make the wallet appear.
    - After a fresh migration you should get the "encrypted copy / OLD password" notice. Deleting needs two Yes clicks; No keeps the folder.
-2. **G2:** tn10, single 10 KAS UTXO, amount = 10 − 0.002036 − 0.0198 KAS.
+2. **G2:** tn10, single 10 KAS UTXO, amount = 10 − 0.002036 − 0.0198 KAS (0.002036 ≈ MinimumRelay admission-floor fee for a typical 1-in/2-out; not a full-mass quote).
    - You should get "Change cannot be sent" with a "LOWER the amount to X KAS" hint.
    - Yes sends X with normal change.
    - No sends everything except the fee (no change output).
@@ -244,7 +246,7 @@ The old `MaxFeeFloorSompi`/`MaxFeePercent` keys are ignored.
    - After Import, A sits next to B as `wallet.testnet10.legacy-xxxxxxxx.json`, and B is unchanged.
    - Deleting the old folder before importing is refused with a message naming the file.
 2. **S6:** the old folder holds only tn10 A and the new one holds a different tn10 B. You are prompted to import.
-3. **NodeEstimate (post-Toccata, tn10 rate ≈102):**
+3. **Cheap queue (busy dialog "No"; post-Toccata, tn10 normal rate ≈102; NodeEstimate is no longer in the drop-down, D35):**
    - No "Fee estimate did not converge".
    - Order is fold → block → change, the same as default mode.
    - Every block offers a lower amount that builds.
@@ -265,4 +267,12 @@ The old `MaxFeeFloorSompi`/`MaxFeePercent` keys are ignored.
 4. **Settings:** a value you saved in the new version (even the default, e.g. RpcTimeout 15) is not overwritten by the old one; only settings missing from the new file are imported.
 5. **Mainnet:** if the old settings use mainnet and the new ones have no network saved yet, the import prompt says the app will start on MAINNET.
 6. **Known issues:**
-   - The node fee estimate does not charge storage mass (only the mass limit is checked).
+   - MinimumRelay and the cheap queue do not pay storage mass (D23); on a busy network use the full-mass option (D35). With change, payments ≤ 0.02 KAS never build.
+
+## 11h. Fee mode (D35) — Windows checks
+1. **Idle (all tiers 100):** Auto sends at MinimumRelay with no extra dialog; the summary fee is ≈0.002036 KAS for 1-in/2-out.
+2. **Busy (any tier > 100):** "Network busy — choose the fee" lists the tiers, the full-mass estimate and the cheap queue. **Enter = Cancel (wait)**; Yes = full mass; No = cheap queue. If only one option builds, OK/Cancel and Enter = Cancel.
+3. **Fee changed:** when the built fee is above the confirmed estimate (e.g. change folded into the fee at a high rate), "Fee changed" appears after the fee warning; **Enter = No** (not sent).
+4. **≤ 0.02 KAS with change:** e.g. 0.02 from a 1 KAS UTXO → "Amount too small to send with change" (information dialog, nothing sent). 0.02 from a 0.05 KAS UTXO still shows "Change cannot be sent" with its options.
+5. **Estimate unavailable** (node does not answer getFeeEstimate): the status bar and the send confirmation start with "NOTE: Node fee estimate unavailable … using the minimum relay fee".
+6. **Slow dialogs:** leave a dialog open for more than 30 s, then confirm; the send must not fail with a timeout.

@@ -9,13 +9,35 @@ public enum FeeMode
 {
     /// <summary>NKaspa SendMinimumRelayFee().</summary>
     MinimumRelay,
-    /// <summary>Node fee estimate (normal bucket), clamped to NKaspa's 100 sompi/gram floor.</summary>
+    /// <summary>
+    /// "Cheap queue" (fee-mode-options.md option B): node fee estimate (normal bucket, clamped to NKaspa's 100 sompi/gram floor)
+    /// charged on RelayMass only (SendMinimumRelayFee). When the network is busy, small payments (storage-mass heavy) are very hard to
+    /// get into a block this way, because nodes rank by fee ÷ full mass (storage included).
+    /// </summary>
     NodeEstimate,
+    /// <summary>
+    /// Option C: NKaspa SendEstimatedFees(rate) — fee = rate × FeeMass (max of compute, normalized transient, normalized storage).
+    /// This is the only way to actually reach the node's estimated fee rate when the network is busy.
+    /// </summary>
+    FullMass,
 }
 
 public class TransferException : Exception
 {
     public TransferException(string message) : base(message) { }
+    public TransferException(string message, string? friendlyNotice) : base(message) => FriendlyNotice = friendlyNotice;
+    internal TransferException(string message, bool paymentStorageOverLimit) : base(message) => PaymentStorageOverLimit = paymentStorageOverLimit;
+    /// <summary>Plain-language explanation the UI shows in a dialog (≤ 0.02 KAS with change), or null.</summary>
+    public string? FriendlyNotice { get; }
+    /// <summary>The build failed because the payment output's storage mass (KIP-9) exceeds the mass limit (R3-4 "Amount too small").</summary>
+    internal bool PaymentStorageOverLimit { get; }
+}
+
+/// <summary>The built fee is higher than the fee the user confirmed (FeeDecision.CheckBuilt); broadcast needs feeIncreaseAcknowledged.</summary>
+public sealed class FeeReconfirmRequiredException : TransferException
+{
+    public FeeReconfirmRequiredException(BuiltFeeCheck check) : base(check.Message) => Check = check;
+    public BuiltFeeCheck Check { get; }
 }
 
 /// <summary>G2: change too small for its own output and too large to burn. Carries actionable alternatives.</summary>
@@ -121,7 +143,7 @@ public static class TransferService
         var estimate = nodeFeeRate is double r && r > 0 && !double.IsNaN(r) ? (ulong)Math.Min(1e12, Math.Ceiling(r)) : 0UL;
         var mp = massPolicy ?? MassPolicy.DefaultFor(account.Network);
         var floor = mp.Resolve(net).MinimumRelayFeeRate; // always ≥ 100: MassPolicy.Resolve never returns the 1 sompi/gram pre-Toccata relay rate (NKaspa dea2697)
-        var rate = mode == FeeMode.NodeEstimate ? Math.Max(floor, estimate) : floor;
+        var rate = mode is FeeMode.NodeEstimate or FeeMode.FullMass ? Math.Max(floor, estimate) : floor;
         var reference = Math.Max(floor, estimate);
         return new Ctx(account, net, payee, own, ordered, mode, rate, reference, mp);
     }
@@ -136,12 +158,16 @@ public static class TransferService
     {
         // N-G2: NodeEstimate uses the same relay-mass fee rule as MinimumRelay, only at the node's (higher) rate. Charging the
         // estimate on full fee mass (storage mass included) made change < ~0.2 KAS unbuildable and non-monotonic.
+        // Fee-mode fix: full fee mass is now an explicit, user-confirmed choice (FeeMode.FullMass), offered only when the network is busy.
+        if (c.Mode == FeeMode.FullMass) { b.SendEstimatedFees(new FeeRate(c.Rate)); return; }
         if (c.Mode == FeeMode.NodeEstimate) b.MinimumRelayFeeRate = c.Rate;
         b.SendMinimumRelayFee();
     }
 
-    /// <summary>Expected fee for this exact tx under the chosen mode (what NKaspa should charge without folding).</summary>
-    private static ulong ExpectedFee(Ctx c, TransactionMass m) => checked(MassCalculator.RelayMass(m) * c.Rate);
+    /// <summary>Expected fee for this exact tx under the chosen mode (what NKaspa should charge without folding):
+    /// FullMass = FeeMass × rate (storage included); otherwise RelayMass × rate.</summary>
+    private static ulong ExpectedFee(Ctx c, TransactionMass m) =>
+        c.Mode == FeeMode.FullMass ? checked(m.FeeMass * c.Rate) : checked(MassCalculator.RelayMass(m) * c.Rate);
 
     private static Built Verify(Ctx c, TransactionBuilder b, Transaction tx, ulong amountSompi, bool allowChange)
     {
@@ -188,7 +214,25 @@ public static class TransferService
     /// <summary>Offline: builds, signs and self-verifies a single-recipient transfer from the account's coins.</summary>
     public static TransferPlan Build(HdAccount account, IReadOnlyList<Coin> coins, string to, ulong amountSompi,
         FeeMode mode = FeeMode.MinimumRelay, double? nodeFeeRate = null, FeePolicy? feePolicy = null, MassPolicy? massPolicy = null)
-        => Build(account, coins, to, amountSompi, mode, nodeFeeRate, feePolicy, massPolicy, suggest: true);
+    {
+        try { return Build(account, coins, to, amountSompi, mode, nodeFeeRate, feePolicy, massPolicy, suggest: true); }
+        // M1 (review r1): only the "payment output storage mass over the limit" failure is rephrased. ChangeBlockedException (with its
+        // lower-amount / add-remainder options), insufficient balance and every other error propagate unchanged.
+        catch (TransferException ex) when (ex.GetType() == typeof(TransferException) && ex.PaymentStorageOverLimit
+                                           && FeeDecision.SmallPaymentWithChangeNotice(amountSompi, HasRemainder(coins, amountSompi)) is string notice)
+        {
+            // Same exception type (callers and tests match on it), original reason kept after the friendly text.
+            throw new TransferException(notice + "\n\nDetails: " + ex.Message, notice);
+        }
+    }
+
+    /// <summary>True when the coins hold more than the amount, i.e. the payment would leave change (or fold it into the fee).</summary>
+    private static bool HasRemainder(IReadOnlyList<Coin> coins, ulong amountSompi)
+    {
+        ulong total = 0;
+        foreach (var x in coins) total = total > ulong.MaxValue - x.Amount.Sompi ? ulong.MaxValue : total + x.Amount.Sompi;
+        return total > amountSompi;
+    }
 
     private static TransferPlan Build(HdAccount account, IReadOnlyList<Coin> coins, string to, ulong amountSompi,
         FeeMode mode, double? nodeFeeRate, FeePolicy? feePolicy, MassPolicy? massPolicy, bool suggest)
@@ -208,7 +252,7 @@ public static class TransferService
             if (err.Contains("Not enough funds", StringComparison.OrdinalIgnoreCase))
                 throw new TransferException($"Amount plus fee exceeds your balance ({Kas.Format(total)} KAS). Use Send max to send everything minus the fee.");
             if (err.Contains("mass", StringComparison.OrdinalIgnoreCase) && amountSompi < SmallAmountThreshold(c))
-                throw new TransferException(SmallAmountText(c, amountSompi));
+                throw new TransferException(SmallAmountText(c, amountSompi), paymentStorageOverLimit: true);
             throw new TransferException(err.StartsWith("Transaction mass", StringComparison.Ordinal) ? err : "Could not build transaction: " + err);
         }
 
@@ -226,7 +270,8 @@ public static class TransferService
             }
         }
         if (built is null && amountSompi < SmallAmountThreshold(c))
-            throw new TransferException(SmallAmountText(c, amountSompi) + " The change output cannot fit either, and folding it into the fee would burn too much KAS; to empty the wallet use Send max.");
+            throw new TransferException(SmallAmountText(c, amountSompi) + " The change output cannot fit either, and folding it into the fee would burn too much KAS; to empty the wallet use Send max.",
+                paymentStorageOverLimit: true);
         // F3: one deterministic rule near the MinimumChange boundary. NKaspa's fold-cap refusal (built == null) and any fold
         // at or above FoldBlockThreshold give the same block; only folds clearly below it are folded with a warning.
         // N2 (570d403): the fold/block boundary is on the REMAINDER (inputs − amount), not on the folded amount (remainder − fee),
@@ -338,7 +383,7 @@ public static class TransferService
         if (b.Fee > abs && effRate <= rateLimit && relRatio < policy.AbnormalFeeToAmountRatio)
             warnings.Add($"High fee: {Kas.Format(b.Fee)} KAS is more than {Kas.Format(abs)} KAS (max of {Kas.Format(policy.WarnFloorSompi)} KAS and {policy.WarnPercent:0.##}% of the amount). The fee rate itself is normal ({effRate:0} sompi/gram); the fee is high because of the transaction size.");
         return new TransferPlan(b.Tx, c.Account.Network, c.Account.Address, c.Payee.ToString(), amountSompi, b.Fee, b.Change, b.InSum, b.Tx.Inputs.Count,
-            b.RelayMass, folded, warnings, sendMax, addedInputs, availableCoins, b.Expected);
+            b.RelayMass, folded, warnings, sendMax, addedInputs, availableCoins, b.Expected, c.Mode, c.Rate, b.FeeMass);
     }
 
     /// <summary>
@@ -418,12 +463,21 @@ public static class TransferService
         catch (TransferException ex) { error = ex.Message; return null; }
     }
 
-    /// <summary>Submits only when the caller passes <paramref name="userConfirmed"/>=true and the node's network matches.</summary>
-    public static async Task<string> BroadcastAsync(IWalletNode node, TransferPlan plan, bool userConfirmed, CancellationToken ct = default, bool warningsAcknowledged = false)
+    /// <summary>
+    /// Submits only when the caller passes <paramref name="userConfirmed"/>=true and the node's network matches.
+    /// The built-fee check runs here: an inconsistent fee is refused, and a fee above the plan's
+    /// <see cref="TransferPlan.QuotedFeeSompi"/> (beyond the tolerance) raises <see cref="FeeReconfirmRequiredException"/> unless
+    /// <paramref name="feeIncreaseAcknowledged"/>.
+    /// </summary>
+    public static async Task<string> BroadcastAsync(IWalletNode node, TransferPlan plan, bool userConfirmed, CancellationToken ct = default, bool warningsAcknowledged = false,
+        bool feeIncreaseAcknowledged = false)
     {
         if (!userConfirmed) throw new TransferException("Broadcast requires explicit user confirmation.");
         if (plan.Warnings.Count > 0 && !warningsAcknowledged) throw new TransferException("This transfer has fee warnings that must be acknowledged before broadcasting.");
         if (plan.Broadcast) throw new TransferException("This transfer was already broadcast.");
+        var check = FeeDecision.CheckBuilt(plan, plan.QuotedFeeSompi);
+        if (check.Outcome == BuiltFeeOutcome.Abort) throw new TransferException(check.Message);
+        if (check.Outcome == BuiltFeeOutcome.Reconfirm && !feeIncreaseAcknowledged) throw new FeeReconfirmRequiredException(check);
         var status = await node.GetStatusAsync(ct).ConfigureAwait(false);
         if (!string.Equals(status.NetworkId, plan.Network.ExpectedNodeNetworkId(), StringComparison.OrdinalIgnoreCase))
             throw new TransferException($"Node network '{status.NetworkId}' does not match wallet network '{plan.Network.ExpectedNodeNetworkId()}'.");
