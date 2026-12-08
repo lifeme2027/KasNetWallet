@@ -321,5 +321,5 @@ Supersedes D10 (default testnet-10 and mainnet gate), the mainnet send warning, 
 
 - Product version is 0.12.1. The git tag is `v0.12.1`. Tag `v0.12.0` stays on NKaspa 0.1.11-alpha.
 - KasNetWallet.Core PackageReference bumps 0.1.11-alpha to 0.1.12-alpha from nuget.org. NKaspa tag `v0.1.12-alpha` is `ed9d5072f4f84cb2fcfc8b988628a145a05d5cab`.
-- The Argon2id keystore stays. NKaspa's PBKDF2 `WalletKeystore` is not used.
+- The Argon2id keystore stays. NKaspa's PBKDF2 `WalletKeystore` is not used. Theme r2 and xiangqi stay out of this bump.
 - 0.1.12 adds UTXO DAA depth and `ExtPubKey.Parse(string, Network)`. This wallet does not call them. Storage-mass failures can now report `MassExceeded` instead of `ChangeUnfoldable`; the wallet still matches the exception text.
