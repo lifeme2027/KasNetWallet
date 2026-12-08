@@ -137,7 +137,7 @@ public static class FeeDecision
     /// <summary>0.02 KAS: with change, payments at or below this never build (tiny output storage mass ≈ 10^12 / 2·10^6 = 500,000 = block limit).</summary>
     public const ulong SmallPaymentWithChangeLimitSompi = 2_000_000;
 
-    /// <summary>Smallest amount measured to build with change at MinimumRelay (1 KAS input, NKaspa 0.1.11-alpha): 0.0201 KAS.</summary>
+    /// <summary>Smallest amount measured to build with change at MinimumRelay (1 KAS input, NKaspa 0.1.12-alpha): 0.0201 KAS.</summary>
     public const ulong SmallestMeasuredWithChangeSompi = 2_010_000;
 
     /// <summary>Above this the actual fee differs "materially" from the confirmed one: max(1,000 sompi, 1 %).</summary>

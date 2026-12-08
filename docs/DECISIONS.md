@@ -316,3 +316,10 @@ Supersedes D10 (default testnet-10 and mainnet gate), the mainnet send warning, 
 - `PrepareTransferAsync` and `PrepareSendMaxAsync` stay public so the CLI can pass an explicit fee rate. The desktop UI still uses `Quote*Async`.
 - `sign` returns a Kasware personal-message signature of the exact bytes it is given. `anchor` pays this wallet's own address with payload `TUWE1:` plus a 64-hex content hash. `tx` reports whether that transaction is confirmed.
 - Public skill packages are in https://github.com/lifeme2027/KasNet-Wallet-Skills at the same tag. This repository does not store a machine-local skill path.
+
+## D37 - NKaspa via NuGet 0.1.12-alpha (2026-12-08)
+
+- KasNetWallet.Core PackageReference bumps 0.1.11-alpha to 0.1.12-alpha from nuget.org.
+- Tip / tag at upload: ed9d5072f4f84cb2fcfc8b988628a145a05d5cab / v0.1.12-alpha.
+- No keystore format change; Theme r2 and xiangqi out of scope for this bump.
+- Actions stay disabled; merge/push/publish need the owner's own approval.
