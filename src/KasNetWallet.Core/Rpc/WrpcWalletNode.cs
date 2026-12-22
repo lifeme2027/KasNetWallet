@@ -77,6 +77,9 @@ public sealed class WrpcWalletNode : IWalletNode
     public async Task<string> SubmitAsync(Transaction tx, CancellationToken ct = default) =>
         (await _rpc.SubmitTransactionAsync(tx, false, ct).ConfigureAwait(false)).ToString();
 
+    public Task<KaspaSubscription> WatchUtxosAsync(IReadOnlyList<string> addresses, Action<RpcUtxosChanged> onChanged, CancellationToken ct = default) =>
+        _rpc.NotifyUtxosChangedAsync(addresses, onChanged, ct);
+
     public async Task<WalletTxLookup> GetTransactionAsync(string txId, CancellationToken ct = default)
     {
         if (_channel is null)

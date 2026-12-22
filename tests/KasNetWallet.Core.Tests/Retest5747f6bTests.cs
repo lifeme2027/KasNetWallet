@@ -98,7 +98,12 @@ public class Retest5747f6bTests
             if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.None, File.GetUnixFileMode(copy) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite));
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(f, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
-        finally { Directory.Delete(root, true); }
+        finally
+        {
+            foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
+            Directory.Delete(root, true);
+        }
     }
 
     // ---------- G3 ----------

@@ -33,10 +33,28 @@ public sealed class HdAccount : IDisposable
 
     public static HdAccount FromMnemonic(string mnemonic, WalletNetwork network, string? bip39Passphrase = null)
     {
-        var m = Mnemonic.Parse(MnemonicService.Normalize(mnemonic), Wordlist.English); // checksum enforced by NKaspa (and by Normalize)
-        using var master = m.DeriveExtKey(bip39Passphrase);
-        using var receive = master.Derive(KeyPath.KaspaReceive(0));
-        return new HdAccount(receive.PrivateKey, network);
+        var chars = MnemonicService.Normalize(mnemonic).ToCharArray();
+        try
+        {
+            var parsed = new Mnemonic(chars, Wordlist.English, requireValidChecksum: true);
+            var master = bip39Passphrase is null ? parsed.DeriveExtKey() : DeriveWithPassphrase(parsed, bip39Passphrase);
+            using (master)
+            {
+                using var receive = master.Derive(KeyPath.KaspaReceive(0));
+                return new HdAccount(receive.PrivateKey, network);
+            }
+        }
+        finally
+        {
+            Array.Clear(chars);
+        }
+    }
+
+    private static ExtKey DeriveWithPassphrase(Mnemonic parsed, string passphrase)
+    {
+        var pass = passphrase.ToCharArray();
+        try { return parsed.DeriveExtKey(pass); }
+        finally { Array.Clear(pass); }
     }
 
     /// <summary>Adopts a 32-byte receive key. The buffer is copied.</summary>

@@ -1,16 +1,16 @@
 # Requests to NKaspa (from KasNet Wallet)
 
-Now pinned to NuGet `NKaspa` 0.1.12-alpha (tip `ed9d5072f4f84cb2fcfc8b988628a145a05d5cab` / tag `v0.1.12-alpha`; previously 0.1.11-alpha / 4767933333d0a3cee6d9960efb10998ff0f4a81c).
+Now pinned to NuGet `NKaspa` **0.1.13-alpha** (tip `b4542a062f4b70ad4cbf28deeacedae10a472b42` / tag `v0.1.13-alpha`; previously 0.1.12-alpha (tip `ed9d5072f4f84cb2fcfc8b988628a145a05d5cab` / tag `v0.1.12-alpha`; previously 0.1.11-alpha / 4767933333d0a3cee6d9960efb10998ff0f4a81c).
 
-**Resolved at 5c49251:** R1, R6, R9, R10, R11. The wallet adopted the new APIs but keeps its own guards as defense in depth (see DECISIONS D19). Open: R2 (partly: floor is now per policy), R3, R4, R5, R7, R8 (partly). The NKaspa source was **not** modified; the wallet works around each item in Core.
+**Resolved at 5c49251:** R1, R6, R9, R10, R11. **Resolved in NKaspa 0.1.13-alpha:** R2, R3, R4, R5, R7, R8. The wallet does not modify NKaspa. It still clamps a node fee estimate up to the library floor, redacts logs, and keeps a Refresh button. Those are wallet checks on top of the library, not stand-ins for a missing API. `IWalletNode.WatchUtxosAsync` forwards `NotifyUtxosChangedAsync`. `HdAccount.FromMnemonic` uses the span mnemonic and passphrase overloads and clears its own copies. Script spends pass 32-byte Schnorr auxiliary randomness through when the caller supplies it.
 
 | # | Area | Observation | Wallet workaround | Proposed change |
 |---|------|-------------|-------------------|-----------------|
 | R1 ✅ resolved at 5c49251 (`Mnemonic.Parse` throws on bad checksum; `DeriveSeed` throws unless `allowInvalidChecksum`) | BIP39 | `new Mnemonic(string)` accepts a bad checksum (only sets `IsValidChecksum`). An import with a typo would silently derive a different wallet. | `MnemonicService.Normalize` throws when `!IsValidChecksum`. | Add `Mnemonic.ParseValidated` (additive, non-breaking): `patches/0001-mnemonic-parse-validated.diff` (`git apply --check` passes). |
-| R2 | Fees | Floor is 100 sompi/gram; `SendEstimatedFees` throws below it. Node `getFeeEstimate` returns lower rates. | Clamp to the floor; show the exact fee before confirmation. | Confirm the floor against rusty-kaspa mempool policy; make the floor configurable per network. |
-| R3 | Secrets | `Mnemonic.ToString()`, `DeriveExtKey(string? passphrase)` are string-only. | Documented (DECISIONS D5). | Span/char[] overloads so callers can wipe input. |
-| R4 | RPC | There is no subscription (`notifyUtxosChanged`) in the minimal wRPC client, so the UI polls on demand. | Manual Refresh. | Add notifications to `KaspaWrpcJsonClient`. |
-| R5 | Signing | Schnorr aux randomness in `BuildTransaction(sign:true)` is random, so signed bytes aren't reproducible (the tx **id** is). | Tests check id/fee/mass determinism + `Verify`. | Optional aux-rand injection on `TransactionBuilder` for test vectors. |
+| R2 ✅ resolved in 0.1.12-alpha / kept in 0.1.13-alpha (`MassPolicy.ForNetwork`, `MinimumRelayFeeRate`) | Fees | Floor is 100 sompi/gram after Toccata and 1 before; `SendEstimatedFees` throws below it. Node `getFeeEstimate` can return a lower rate. | The wallet reads the library floor and shows that fee before confirmation. | Done in NKaspa. |
+| R3 ✅ resolved in 0.1.13-alpha | Secrets | `DeriveExtKey` and `Mnemonic` were string-only. | `HdAccount.FromMnemonic` now uses the span overloads and clears its copies. Wordlist strings still cannot be wiped. | Done in NKaspa. |
+| R4 ✅ resolved in 0.1.11-alpha (`NotifyUtxosChangedAsync`) | RPC | The old client had no UTXO subscription. | `WrpcWalletNode.WatchUtxosAsync` subscribes. Refresh remains a user action. | Done in NKaspa. |
+| R5 ✅ resolved in 0.1.13-alpha (`SetSchnorrAuxRand`, `SignInput` aux) | Signing | Schnorr aux randomness in an ordinary send stays random, so those signature bytes are not a test vector. The transaction id still excludes them. | `ScriptLock.BuildSpendAll` passes a 32-byte aux when the caller supplies one. | Done in NKaspa. |
 
 ## R6 — wRPC timeouts / reconnect
 
@@ -18,9 +18,12 @@ Now pinned to NuGet `NKaspa` 0.1.12-alpha (tip `ed9d5072f4f84cb2fcfc8b988628a145
 `KaspaWebSocketChannel` only accepts a CancellationToken; it has no timeout, keep-alive, or reconnect. Wallet workaround: `Core/Rpc/ResilientWalletNode`. Request: an optional `RequestTimeout`, a reconnect hook, and a `State` event.
 
 ## R7 — History / subscriptions
-There is no `notifyUtxosChanged`/`notifyVirtualDaaScoreChanged` subscription and no address-history helper. Wallet workaround: polling plus `Core/Tracking/TxTracker`. Request: subscription support in `KaspaWrpcJsonClient`.
+
+**✅ Resolved in 0.1.11-alpha, adopted in wallet 0.13.0:** `NotifyUtxosChangedAsync` and `NotifyVirtualDaaScoreChangedAsync` exist. The wallet exposes UTXO changes through `WatchUtxosAsync`. There is still no address-history helper. Outgoing history stays in `Core/Tracking/TxTracker`.
 
 ## R8 — Secret leakage surface
+
+**✅ Resolved in 0.1.10-alpha / 0.1.12-alpha:** `ToString` and default JSON are redacted. Plaintext leaves only through `ToPhrase`, `ExportXprv`, and `Reveal`. `Mnemonic` is not `IDisposable`; the 0.1.13-alpha span overloads are the wipe path. The wallet redactor stays as a second layer.
 `ExtKey.ToString()` returns the xprv, and `Mnemonic` keeps its words as strings and is not IDisposable. Request:
 - `ToString()` on secret types should return a redacted value, with an explicit `ToWif()`/`ExportXprv()` instead.
 - `Mnemonic` should implement IDisposable, or accept a span input.

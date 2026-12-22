@@ -392,7 +392,7 @@ public static class TransferService
     /// The fee is raised until it covers the payload mass.
     /// </summary>
     public static TransferPlan BuildWithPayload(HdAccount account, IReadOnlyList<Coin> coins, string to, ulong amountSompi, byte[] payload,
-        FeeMode mode = FeeMode.MinimumRelay, double? nodeFeeRate = null, FeePolicy? feePolicy = null, MassPolicy? massPolicy = null)
+        FeeMode mode = FeeMode.MinimumRelay, double? nodeFeeRate = null, FeePolicy? feePolicy = null, MassPolicy? massPolicy = null, bool requireAnchorPrefix = true)
     {
         if (payload is null) throw new ArgumentNullException(nameof(payload));
         if (payload.Length is 0 or > 1024) throw new TransferException("Payload must be 1 to 1024 bytes.");
@@ -434,9 +434,12 @@ public static class TransferService
             var inputs = built.Tx.Inputs.Select(i => i.PreviousOutpoint).ToArray();
             throw new ChangeBlockedException(ChangeBlockedText(built.Folded, suggested, c.Ordered.Length == 1), suggested, inputs, built.Folded);
         }
-        var utf = Encoding.UTF8.GetString(built.Tx.Payload);
-        if (!utf.StartsWith(AnchorPayload.Prefix, StringComparison.Ordinal) || utf.Length < AnchorPayload.Prefix.Length + 64)
-            throw new TransferException("Built transaction is missing the anchor payload.");
+        if (requireAnchorPrefix)
+        {
+            var utf = Encoding.UTF8.GetString(built.Tx.Payload);
+            if (!utf.StartsWith(AnchorPayload.Prefix, StringComparison.Ordinal) || utf.Length < AnchorPayload.Prefix.Length + 64)
+                throw new TransferException("Built transaction is missing the anchor payload.");
+        }
         return Finish(c, built, amountSompi, feePolicy ?? FeePolicy.Default, false, 0, coins.Count);
     }
 
@@ -444,21 +447,13 @@ public static class TransferService
     {
         error = null;
         var b = NewBuilder(c, pool).Send(c.Payee, Money.FromSompi(amountSompi));
+        b.SetPayload(payload);
         if (explicitFee is ulong fee) b.SendFees(Money.FromSompi(fee));
         else ApplyFeeMode(c, b);
         Transaction tx;
-        try { tx = b.BuildTransaction(sign: false); }
+        try { tx = b.BuildTransaction(sign: true); }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         { error = ex.Message; return null; }
-        tx.Payload = payload;
-        for (var i = 0; i < tx.Inputs.Count; i++)
-        {
-            var coin = c.Ordered.FirstOrDefault(x => x.Outpoint.Equals(tx.Inputs[i].PreviousOutpoint))
-                       ?? throw new TransferException("Input is not one of the wallet's coins.");
-            if (tx.Version == 0)
-                tx.Inputs[i].SigOpCount = 1;
-            tx.SignInput(i, c.Account.Key, coin.Utxo);
-        }
         try { return Verify(c, b, tx, amountSompi, allowChange: true); }
         catch (TransferException ex) { error = ex.Message; return null; }
     }

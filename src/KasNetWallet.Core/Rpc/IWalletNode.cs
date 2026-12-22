@@ -25,6 +25,13 @@ public interface IWalletNode : IAsyncDisposable
     }
     Task<string> SubmitAsync(Transaction tx, CancellationToken ct = default);
 
+    /// <summary>
+    /// UTXO-change subscription. The default reports that this node cannot subscribe.
+    /// <see cref="WrpcWalletNode"/> forwards to NKaspa <c>NotifyUtxosChangedAsync</c>.
+    /// </summary>
+    Task<KaspaSubscription> WatchUtxosAsync(IReadOnlyList<string> addresses, Action<RpcUtxosChanged> onChanged, CancellationToken ct = default)
+        => Task.FromException<KaspaSubscription>(new NotSupportedException("This node does not support UTXO subscriptions."));
+
     /// <summary>Reads one transaction from the node. The default reports that this node cannot look one up.</summary>
     Task<WalletTxLookup> GetTransactionAsync(string txId, CancellationToken ct = default)
         => Task.FromException<WalletTxLookup>(new NotSupportedException());

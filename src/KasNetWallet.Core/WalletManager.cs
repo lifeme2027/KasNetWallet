@@ -10,6 +10,8 @@ namespace KasNetWallet.Core;
 /// <summary>Application facade used by the UI: keystore file lifecycle, unlock/lock, node queries, transfer.</summary>
 public sealed class WalletManager : IAsyncDisposable
 {
+    /// <summary>The only password source besides the caller argument. There is no built-in password.</summary>
+    public const string PasswordEnvironmentVariable = "KASNET_WALLET_PASSWORD";
     private HdAccount? _account;
     private IWalletNode? _node;
 
@@ -78,6 +80,15 @@ public sealed class WalletManager : IAsyncDisposable
     /// Throws only user-presentable exceptions: <see cref="ArgumentException"/> (empty password), <see cref="UnlockThrottledException"/>,
     /// <see cref="WrongPasswordException"/>, <see cref="KeystoreCorruptException"/>. Failed attempts persist across restarts (KDW-09).
     /// </summary>
+    /// <summary>Unlocks with <see cref="PasswordEnvironmentVariable"/>. An unset variable does not fall back to another password.</summary>
+    public void UnlockFromEnvironment()
+    {
+        var password = Environment.GetEnvironmentVariable(PasswordEnvironmentVariable);
+        if (string.IsNullOrEmpty(password))
+            throw new InvalidOperationException(PasswordEnvironmentVariable + " is not set.");
+        Unlock(password);
+    }
+
     public void Unlock(string password)
     {
         Lock();
@@ -228,6 +239,33 @@ public sealed class WalletManager : IAsyncDisposable
         if (message is null) throw new ArgumentNullException(nameof(message));
         return NKaspa.PersonalMessage.SignMessage(Account.Key, message).ToString();
     }
+
+    /// <summary>Checks a personal-message signature against this wallet's address. Does not need the key to be unlocked.</summary>
+    public bool VerifyPersonalMessage(string message, string signatureHex)
+    {
+        if (message is null) throw new ArgumentNullException(nameof(message));
+        if (signatureHex is null) throw new ArgumentNullException(nameof(signatureHex));
+        var address = Address ?? throw new InvalidOperationException("No wallet.");
+        return NKaspa.PersonalMessage.VerifyMessage(
+            NKaspa.KaspaAddress.Parse(address, Settings.Network.ToNKaspa()),
+            message,
+            NKaspa.Crypto.SchnorrSignature.Parse(signatureHex));
+    }
+
+    public async Task<ScriptLockPlan> PrepareScriptPaymentAsync(byte[] redeemScript, ulong amountSompi, byte[]? payload = null, CancellationToken ct = default)
+    {
+        var coins = await Node.GetCoinsAsync(Account.Address, ct);
+        return ScriptLock.BuildPayment(Account, coins, redeemScript, amountSompi, payload, massPolicy: await CurrentMassPolicyAsync(ct));
+    }
+
+    public async Task<ScriptLockPlan> PrepareScriptSpendAllAsync(NKaspa.Coin coin, byte[] redeemScript, string to, ulong lockTime, byte[]? schnorrAux = null, CancellationToken ct = default)
+    {
+        if (coin is null) throw new ArgumentNullException(nameof(coin));
+        return ScriptLock.BuildSpendAll(Account, coin, redeemScript, to, lockTime, schnorrAux, massPolicy: await CurrentMassPolicyAsync(ct));
+    }
+
+    public Task<string> BroadcastScriptAsync(ScriptLockPlan plan, ScriptPaymentConfirm? confirm, CancellationToken ct = default) =>
+        ScriptLock.BroadcastAsync(Node, plan, confirm, ct);
 
     public async Task<NodeStatus> ConnectAsync(CancellationToken ct = default)
     {

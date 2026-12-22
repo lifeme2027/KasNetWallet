@@ -1,12 +1,12 @@
-# KasNet Wallet 0.12.1
+# KasNet Wallet 0.13.0
 
-A Windows wallet for Kaspa: a WinForms desktop app and `KasNetWallet.Cli`, both on .NET 8. They share a thin Core layer over [NKaspa](https://github.com/lifeme2027/NKaspa). The public skill packages are in [KasNet-Wallet-Skills](https://github.com/lifeme2027/KasNet-Wallet-Skills), tag `v0.12.1`.
+A Windows wallet for Kaspa: a WinForms desktop app and `KasNetWallet.Cli`, both on .NET 8. They share a thin Core layer over [NKaspa](https://github.com/lifeme2027/NKaspa). The public skill packages are in [KasNet-Wallet-Skills](https://github.com/lifeme2027/KasNet-Wallet-Skills), tag `v0.12.1`. This tree is 0.13.0 and is not tagged yet.
 
 > Alpha software. It is not audited and comes with no warranty. It makes no promise about the safety of funds or any other outcome. Mainnet is the default and uses real KAS; test with small amounts. You are responsible for backing up your recovery phrase.
 
 ## Scope boundary
 - **This repo:** WinForms UI, `KasNetWallet.Cli`, and `KasNetWallet.Core`, a thin wallet layer (keystore, account, transfer flow, node wrapper, personal-message signing). All Kaspa primitives come from NKaspa: BIP39/BIP32, addresses, tx building, sighash, Schnorr signing, mass/fees, and wRPC.
-- **NKaspa:** the protocol library. It is consumed as the NuGet package `NKaspa` 0.1.12-alpha from nuget.org and never forked or modified here. Gaps are written up in `docs/NKASPA-REQUESTS.md`.
+- **NKaspa:** the protocol library. It is consumed as the NuGet package `NKaspa` 0.1.13-alpha from nuget.org and never forked or modified here. Gaps are written up in `docs/NKASPA-REQUESTS.md`.
 - **kaswallet (.NET port):** the CLI reference implementation. It was used only to check behavior: its independent derivation of the `abandon…about` vector matches NKaspa's output, which is pinned in the tests. Its code is not duplicated here, and this repo is not a replacement for kaspadotnet/kaswallet.
 
 ## Structure
@@ -36,6 +36,7 @@ docs/DECISIONS.md, docs/NKASPA-REQUESTS.md, docs/patches/
 - **Unlock/Lock:** unlocking holds the derived private key in memory. Locking disposes it.
 - **Node:** wRPC JSON WebSocket. The node's `networkId` and sync state are checked before broadcast. The balance is the sum of UTXOs from `getUtxosByAddresses`.
 - **Send:** parses the amount (max 8 decimals), validates the recipient against the wallet network, sorts inputs deterministically, and builds and signs with the NKaspa `TransactionBuilder` (Schnorr). It then checks the outputs, the balance of inputs vs outputs, and `Transaction.Verify`, and computes the fee and mass. A confirmation dialog (default **No**) shows from/to/amount/fee/change/tx id. Broadcast is refused unless confirmed, and each plan can be broadcast only once.
+- **Script lock:** `WalletManager.PrepareScriptPaymentAsync` pays a caller redeem script. `PrepareScriptSpendAllAsync` spends that output. `BroadcastScriptAsync` takes a `ScriptPaymentConfirm` callback. A null callback refuses, and a refused plan cannot be broadcast later. The summary names the network, payer, script address, amount, fee, change, transaction id, and payload length. The desktop dialog is `ScriptPaymentDialog.Confirm`: Yes/No, default button No. Pass `summary => ScriptPaymentDialog.Confirm(owner, summary)` when a window should ask. The password comes from the caller or `KASNET_WALLET_PASSWORD`. The log may contain the redeem-script hash and does not contain the mnemonic, the private key, or the password.
 - **Networks:** mainnet and testnet-10, selected on the start screen together with the wRPC URL. There is one keystore per network.
 - Mnemonics and private keys are never logged or written to disk in plaintext.
 
@@ -46,7 +47,7 @@ docs/DECISIONS.md, docs/NKASPA-REQUESTS.md, docs/patches/
 - The tester guide is docs/FOR-TESTERS.md.
 
 ## Build & run
-Prerequisites: .NET 8 SDK and access to nuget.org. NKaspa is restored as a NuGet package (`NKaspa` 0.1.12-alpha); no NKaspa clone or git is needed:
+Prerequisites: .NET 8 SDK and access to nuget.org. NKaspa is restored as a NuGet package (`NKaspa` 0.1.13-alpha); no NKaspa clone or git is needed:
 ```
 dotnet restore
 dotnet test                                      # Core tests (Linux/macOS/Windows)
@@ -56,5 +57,5 @@ dotnet build src/KasNetWallet.Cli -c Release      # KasNetWallet.Cli
 `EnableWindowsTargeting=true` lets the WinForms project build on Linux. It only runs on Windows. The CLI runs on the same machines as the Core tests. Its password comes only from the environment variable `KASNET_WALLET_PASSWORD`.
 
 ## Third-party notices
-- NKaspa 0.1.12-alpha: MIT, © NKaspa contributors (NuGet package, not vendored).
+- NKaspa 0.1.13-alpha: MIT, © NKaspa contributors (NuGet package, not vendored).
 - Konscious.Security.Cryptography.Argon2: MIT (NuGet).

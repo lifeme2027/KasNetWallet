@@ -8,7 +8,7 @@ namespace KasNetWallet.Cli;
 
 internal static class Program
 {
-    const string PasswordVariable = "KASNET_WALLET_PASSWORD";
+    const string PasswordVariable = WalletManager.PasswordEnvironmentVariable;
 
     static async Task<int> Main(string[] args)
     {

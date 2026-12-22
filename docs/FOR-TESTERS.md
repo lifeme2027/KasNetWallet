@@ -1,6 +1,6 @@
 # For testers — KasNet Wallet 0.1.0 (alpha)
 
-Product version 0.12.1 (tag `v0.12.1`) uses NuGet NKaspa 0.1.12-alpha. Tag `v0.12.0` stays on 0.1.11-alpha. The zip names below stay as the record of the 0.1.0 tester builds.
+Product version 0.13.0 uses NuGet NKaspa 0.1.13-alpha. It is not tagged yet. Tag `v0.12.1` stays on NuGet NKaspa 0.1.12-alpha. Tag `v0.12.0` stays on 0.1.11-alpha. The zip names below stay as the record of the 0.1.0 tester builds.
 
 Answers to section 5 of `testcases/kaspa-desktop-wallet.md`. They are based on the actual code at this commit. **TBD** items are also tracked in `docs/DECISIONS.md` (mostly D11, D12, D14).
 Times are Asia/Shanghai (UTC+8).
@@ -43,9 +43,9 @@ Times are Asia/Shanghai (UTC+8).
 - **Entry point:** `KasNetWallet.WinForms.exe`. DPI mode is PerMonitorV2.
 
 ## 2. NKaspa version
-- **Pinned:** `lifeme2027/NKaspa` NuGet package `NKaspa` 0.1.12-alpha (MIT) from nuget.org, referenced as a PackageReference (see D37).
-- **Enforced:** `Directory.Build.props` → `VerifyNKaspaPin` **fails the build** if the clone is at another commit or has local modifications.
-- **Unmodified:** the wallet does not modify NKaspa. Gaps are recorded in `docs/NKASPA-REQUESTS.md` (R1–R10) and `docs/patches/`.
+- **Pinned:** `lifeme2027/NKaspa` NuGet package `NKaspa` 0.1.13-alpha (MIT) from nuget.org, referenced as a PackageReference (see D38). The wallet does not modify it.
+- **Last published pin:** NuGet `NKaspa` 0.1.12-alpha, wallet tag `v0.12.1` (D37).
+- **Unmodified:** remaining gaps are recorded in `docs/NKASPA-REQUESTS.md`.
 
 ## 3. Network and node
 - **Default network:** **mainnet** (D33). testnet-10 can be chosen on the start screen. testnet-11 is not wired (TBD).

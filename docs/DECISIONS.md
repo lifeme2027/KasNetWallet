@@ -323,3 +323,12 @@ Supersedes D10 (default testnet-10 and mainnet gate), the mainnet send warning, 
 - KasNetWallet.Core PackageReference bumps 0.1.11-alpha to 0.1.12-alpha from nuget.org. NKaspa tag `v0.1.12-alpha` is `ed9d5072f4f84cb2fcfc8b988628a145a05d5cab`.
 - The Argon2id keystore stays. NKaspa's PBKDF2 `WalletKeystore` is not used. Theme r2 and xiangqi stay out of this bump.
 - 0.1.12 adds UTXO DAA depth and `ExtPubKey.Parse(string, Network)`. This wallet does not call them. Storage-mass failures can now report `MassExceeded` instead of `ChangeUnfoldable`; the wallet still matches the exception text.
+
+## D38 - NKaspa 0.1.13-alpha, wallet 0.13.0 (2026-12-21)
+
+- Product version is 0.13.0. No git tag is created in this change, and nothing is pushed to NuGet. Tag `v0.12.1` stays on NKaspa 0.1.12-alpha.
+- `KasNetWallet.Core` PackageReference bumps 0.1.12-alpha to 0.1.13-alpha from nuget.org. NKaspa tag `v0.1.13-alpha` is `b4542a062f4b70ad4cbf28deeacedae10a472b42`. The wallet does not modify NKaspa. Theme r2 and xiangqi stay out of this change.
+- Script payments: `ScriptLock` and `WalletManager.PrepareScriptPaymentAsync`, `PrepareScriptSpendAllAsync`, `BroadcastScriptAsync`. Confirmation is a callback. A null callback refuses, and that plan cannot be broadcast afterwards. `ScriptPaymentDialog.Confirm` is the desktop Yes/No dialog, default No.
+- Payload is set with `TransactionBuilder.SetPayload` before the fee is chosen. TUWE1 anchoring still uses `BuildWithPayload`.
+- Password for the library and the CLI is the caller argument or `KASNET_WALLET_PASSWORD`. There is no built-in password.
+- R2–R5, R7, and R8 are marked resolved in `docs/NKASPA-REQUESTS.md` at the NKaspa version that landed them.
