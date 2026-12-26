@@ -1,6 +1,6 @@
 # For testers — KasNet Wallet 0.1.0 (alpha)
 
-Product version 0.13.1 uses NKaspa 0.1.14-alpha. Tag `v0.13.1` is this pin. Tag `v0.13.0` stays on NKaspa 0.1.13-alpha. Tag `v0.12.1` stays on NuGet NKaspa 0.1.12-alpha. Tag `v0.12.0` stays on 0.1.11-alpha. The zip names below stay as the record of the 0.1.0 tester builds.
+Product version 0.14.0 uses NKaspa 0.1.14-alpha. Tag `v0.14.0` is this pin. Tag `v0.13.0` stays on NKaspa 0.1.13-alpha. Tag `v0.12.1` stays on NuGet NKaspa 0.1.12-alpha. Tag `v0.12.0` stays on 0.1.11-alpha. The zip names below stay as the record of the 0.1.0 tester builds.
 
 Answers to section 5 of `testcases/kaspa-desktop-wallet.md`. They are based on the actual code at this commit. **TBD** items are also tracked in `docs/DECISIONS.md` (mostly D11, D12, D14).
 Times are Asia/Shanghai (UTC+8).

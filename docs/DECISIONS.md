@@ -335,7 +335,7 @@ Supersedes D10 (default testnet-10 and mainnet gate), the mainnet send warning, 
 
 ## D39 - NKaspa 0.1.14-alpha personal-message noAuxRand (2026-12-26)
 
-- Product version is 0.13.1. Git tag `v0.13.1` marks this NKaspa 0.1.14-alpha pin. Tag `v0.13.0` stays on `e82cccf`, the NKaspa 0.1.13-alpha pin. The NKaspa package version is 0.1.14-alpha.
+- Product version is 0.14.0, aligned with NKaspa 0.1.14-alpha the same way 0.13.0 aligned with 0.1.13-alpha. Git tag `v0.14.0` marks this pin. Tag `v0.13.0` stays on `e82cccf`. Tag `v0.13.1` is removed. The NKaspa package version is 0.1.14-alpha.
 - `KasNetWallet.Core` PackageReference bumps 0.1.13-alpha to 0.1.14-alpha. The NKaspa commit is `6ec394e034ac0445e14677c7801acdc075be59bf`. That package is not on nuget.org yet. The wallet does not modify NKaspa.
 - `PersonalMessage.SignMessage(key, message, noAuxRand: true)` signs with 32 zero auxiliary bytes. That is rusty-kaspa `no_aux_rand` on secp256k1 0.29. `WalletManager.SignPersonalMessage(message, PersonalSignOptions)` forwards the flag. The parameterless method still draws fresh auxiliary bytes.
 - R12 is marked resolved in `docs/NKASPA-REQUESTS.md`.
