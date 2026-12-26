@@ -346,3 +346,8 @@ Supersedes D10 (default testnet-10 and mainnet gate), the mainnet send warning, 
 - `WalletManager` adds `RequestAccounts`, `GetPublicKeyHex`, `GetUtxoEntriesAsync`, `SendKaspaAsync`, `SignPskt`, and `PushTxAsync`. A null `TxConfirm` refuses. `SignPskt` confirms before it signs. `PushTxAsync` and `SendKaspaAsync` confirm again before submit.
 - `SignPskt` adapts page transaction JSON in the wallet. It writes only the named inputs' `signatureScript` and the top-level `id`. Pay-to-script-hash inputs get `Script.SignatureScript` (the 65-byte signature push). The redeem script is not appended. Sighash stays in NKaspa. `PrepareScriptPaymentAsync` is unchanged.
 - `KaswareTxDialog.Confirm` is Chinese Yes/No with the default button No. Core does not reference WinForms. Restore uses `nuget.config` plus `../_localfeed` because 0.1.14-alpha is not on nuget.org.
+
+## D41 - Release 0.14.1 (2026-12-26)
+
+- Product version is 0.14.1. Git tag `v0.14.1` marks the Kasware external-transaction work. Tag `v0.14.0` stays on `8c1127e`. Tag `v0.13.0` stays on `e82cccf`.
+- `PackageReference` stays NKaspa 0.1.14-alpha. NKaspa is not modified.
