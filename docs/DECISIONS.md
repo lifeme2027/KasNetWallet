@@ -339,3 +339,10 @@ Supersedes D10 (default testnet-10 and mainnet gate), the mainnet send warning, 
 - `KasNetWallet.Core` PackageReference bumps 0.1.13-alpha to 0.1.14-alpha. The NKaspa commit is `6ec394e034ac0445e14677c7801acdc075be59bf`. That package is not on nuget.org yet. The wallet does not modify NKaspa.
 - `PersonalMessage.SignMessage(key, message, noAuxRand: true)` signs with 32 zero auxiliary bytes. That is rusty-kaspa `no_aux_rand` on secp256k1 0.29. `WalletManager.SignPersonalMessage(message, PersonalSignOptions)` forwards the flag. The parameterless method still draws fresh auxiliary bytes.
 - R12 is marked resolved in `docs/NKASPA-REQUESTS.md`.
+
+## D40 - Kasware external transaction JSON (2026-12-26)
+
+- Product version stays 0.14.0. `PackageReference` stays NKaspa 0.1.14-alpha. NKaspa is not modified. R12 stays resolved. `SignPersonalMessage(string, PersonalSignOptions)` is unchanged and does not take a confirm callback. Sign-in confirmation belongs on a later WebView2 bridge, which passes `NoAuxRand = true`.
+- `WalletManager` adds `RequestAccounts`, `GetPublicKeyHex`, `GetUtxoEntriesAsync`, `SendKaspaAsync`, `SignPskt`, and `PushTxAsync`. A null `TxConfirm` refuses. `SignPskt` confirms before it signs. `PushTxAsync` and `SendKaspaAsync` confirm again before submit.
+- `SignPskt` adapts page transaction JSON in the wallet. It writes only the named inputs' `signatureScript` and the top-level `id`. Pay-to-script-hash inputs get `Script.SignatureScript` (the 65-byte signature push). The redeem script is not appended. Sighash stays in NKaspa. `PrepareScriptPaymentAsync` is unchanged.
+- `KaswareTxDialog.Confirm` is Chinese Yes/No with the default button No. Core does not reference WinForms. Restore uses `nuget.config` plus `../_localfeed` because 0.1.14-alpha is not on nuget.org.

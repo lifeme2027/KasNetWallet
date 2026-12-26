@@ -19,6 +19,7 @@ internal sealed class MainForm : Form
     private readonly Button _refresh = new() { Text = "Refresh" };
     private readonly Button _connect = new() { Text = "Connect" };
     private readonly Button _lock = new() { Text = "Lock" };
+    private readonly Button _signExternal = new() { Text = "签外部交易…" };
     private readonly ToolStripStatusLabel _status = new() { Text = "Not connected", Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ToolStripStatusLabel _net = new();
 
@@ -39,7 +40,7 @@ internal sealed class MainForm : Form
         g.Controls.Add(Theme.Label("Send to")); g.Controls.Add(_to);
         g.Controls.Add(Theme.Label("Amount (KAS)")); g.Controls.Add(_amount);
         g.Controls.Add(Theme.Label("Fee")); g.Controls.Add(_fee);
-        var actions = new FlowLayoutPanel { AutoSize = true }; actions.Controls.AddRange(new Control[] { _send, _sendMax, _refresh, _connect, _lock });
+        var actions = new FlowLayoutPanel { AutoSize = true }; actions.Controls.AddRange(new Control[] { _send, _sendMax, _refresh, _connect, _lock, _signExternal });
         g.Controls.Add(new Label()); g.Controls.Add(actions);
         var strip = new StatusStrip(); strip.Items.Add(_status); strip.Items.Add(_net);
         Controls.Add(g); Controls.Add(strip);
@@ -56,6 +57,7 @@ internal sealed class MainForm : Form
         _send.Click += async (_, _) => await SendAsync(max: false);
         _sendMax.Click += async (_, _) => await SendAsync(max: true);
         _lock.Click += (_, _) => DoLock("Locked. Restart to unlock.");
+        _signExternal.Click += (_, _) => KaswareTxDialog.SignExternal(this, _mgr);
         Shown += async (_, _) => await ConnectAsync();
         FormClosed += async (_, _) => await _mgr.DisposeAsync();
     }
@@ -64,7 +66,7 @@ internal sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _idle = new() { Interval = 15_000 };
     private DateTime _lastInput = DateTime.UtcNow;
 
-    private void DoLock(string msg) { _mgr.Lock(); _send.Enabled = false; _sendMax.Enabled = false; SetStatus(msg); }
+    private void DoLock(string msg) { _mgr.Lock(); _send.Enabled = false; _sendMax.Enabled = false; _signExternal.Enabled = false; SetStatus(msg); }
 
     private sealed class InputFilter(Action touch) : IMessageFilter
     {
@@ -86,7 +88,7 @@ internal sealed class MainForm : Form
         UseWaitCursor = true; Enabled = false;
         try { await work(); }
         catch (Exception ex) { SetStatus(NodeErrorText.Describe(ex, _mgr.Settings.EffectiveWrpcUrl)); }
-        finally { UseWaitCursor = false; Enabled = true; _send.Enabled = _sendMax.Enabled = _mgr.IsUnlocked; }
+        finally { UseWaitCursor = false; Enabled = true; _send.Enabled = _sendMax.Enabled = _signExternal.Enabled = _mgr.IsUnlocked; }
     }
 
     private Task ConnectAsync() => Busy(async () =>

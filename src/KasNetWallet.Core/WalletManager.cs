@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using KasNetWallet.Core.Kasware;
 using KasNetWallet.Core.Keystore;
 using KasNetWallet.Core.Rpc;
 using KasNetWallet.Core.Transfer;
@@ -264,6 +266,112 @@ public sealed class WalletManager : IAsyncDisposable
             NKaspa.KaspaAddress.Parse(address, Settings.Network.ToNKaspa()),
             message,
             NKaspa.Crypto.SchnorrSignature.Parse(signatureHex));
+    }
+
+    /// <summary>The unlocked receive address. A locked wallet throws and does not return an empty array.</summary>
+    public string[] RequestAccounts() => new[] { Account.Address };
+
+    /// <summary>64 lowercase hex characters of the unlocked account's x-only public key.</summary>
+    public string GetPublicKeyHex() => NKaspa.DataEncoders.Encoders.Hex.EncodeData(Account.Key.PubKey.ToBytes());
+
+    /// <summary>Coins of the unlocked address from the current node. Amounts are decimal strings. The script hex starts with the version.</summary>
+    public async Task<IReadOnlyList<KaswareUtxo>> GetUtxoEntriesAsync(CancellationToken ct = default)
+    {
+        var coins = await Node.GetCoinsAsync(Account.Address, ct).ConfigureAwait(false);
+        var list = new List<KaswareUtxo>(coins.Count);
+        foreach (var coin in coins)
+            list.Add(KaswareUtxo.FromCoin(coin));
+        return list;
+    }
+
+    /// <summary>
+    /// Signs an external transaction JSON document. A null callback refuses before any signature is written.
+    /// The returned document keeps the caller's shape and fills named <c>signatureScript</c> values plus the real id.
+    /// </summary>
+    public string SignPskt(string requestJson, TxConfirm? confirm)
+    {
+        if (requestJson is null) throw new ArgumentNullException(nameof(requestJson));
+        return KaswareSigner.Sign(Account, requestJson, confirm, ReadOnlySpan<byte>.Empty);
+    }
+
+    /// <summary>Test hook. Thirty-two zero bytes lock a transaction signature. They are not personal-message <c>noAuxRand</c>.</summary>
+    internal string SignPskt(string requestJson, TxConfirm? confirm, byte[] auxRand32)
+    {
+        if (requestJson is null) throw new ArgumentNullException(nameof(requestJson));
+        if (auxRand32 is null) throw new ArgumentNullException(nameof(auxRand32));
+        return KaswareSigner.Sign(Account, requestJson, confirm, auxRand32);
+    }
+
+    /// <summary>
+    /// Sends <paramref name="sompi"/> through <see cref="PrepareTransferAsync"/> and <see cref="BroadcastAsync"/>.
+    /// <paramref name="confirm"/> must return true before the broadcast. A null callback does not submit.
+    /// </summary>
+    public async Task<string> SendKaspaAsync(string to, ulong sompi, TxConfirm? confirm, CancellationToken ct = default)
+    {
+        if (to is null) throw new ArgumentNullException(nameof(to));
+        var plan = await PrepareTransferAsync(to, sompi, FeeMode.MinimumRelay, ct).ConfigureAwait(false);
+        var summary = TransferSummary(plan);
+        if (!KaswareGate.Accepted(confirm, summary, "send"))
+            KaswareGate.Refuse(summary, "send");
+        var id = await BroadcastAsync(plan, userConfirmed: true, ct, warningsAcknowledged: true).ConfigureAwait(false);
+        WalletLog.Info($"Kasware send tx {id} network {Settings.Network}");
+        return id;
+    }
+
+    /// <summary>
+    /// Submits a signed transaction JSON document, or an apply response that contains one.
+    /// The node network must match the wallet, and the node must be synced. A null callback does not submit.
+    /// </summary>
+    public async Task<string> PushTxAsync(string payload, TxConfirm? confirm, CancellationToken ct = default)
+    {
+        if (payload is null) throw new ArgumentNullException(nameof(payload));
+        var account = Account;
+        var parsed = KaswareTx.ParseForSubmit(payload);
+        var summary = KaswareTx.Summary(account.Address, Settings.Network, parsed, broadcast: true);
+        if (!KaswareGate.Accepted(confirm, summary, "push"))
+            KaswareGate.Refuse(summary, "push");
+        var status = await Node.GetStatusAsync(ct).ConfigureAwait(false);
+        var expected = Settings.Network.ExpectedNodeNetworkId();
+        if (!string.Equals(status.NetworkId, expected, StringComparison.OrdinalIgnoreCase))
+            throw new TransferException($"Node network '{status.NetworkId}' does not match wallet network '{expected}'.");
+        if (!status.IsSynced)
+            throw new TransferException("Node is not synced.");
+        string id;
+        try { id = await Node.SubmitAsync(parsed.Transaction, ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException or System.Net.WebSockets.WebSocketException)
+        {
+            throw new TransferStatusUnknownException(parsed.Transaction.GetId().ToString());
+        }
+        id = RequireTxId(id);
+        WalletLog.Info("Kasware push inputs " + string.Join(",", summary.InputIndexes) + " tx " + id + " network " + Settings.Network);
+        return id;
+    }
+
+    private static KaswareConfirmSummary TransferSummary(TransferPlan plan)
+    {
+        var extra = new StringBuilder();
+        extra.Append("收款：").Append(plan.To).Append('\n');
+        extra.Append("金额：").Append(plan.AmountSompi.ToString(CultureInfo.InvariantCulture)).Append(" sompi\n");
+        extra.Append("手续费：").Append(plan.FeeSompi.ToString(CultureInfo.InvariantCulture)).Append(" sompi\n");
+        foreach (var warning in plan.Warnings)
+            extra.Append(warning).Append('\n');
+        var indexes = new int[plan.Transaction.Inputs.Count];
+        for (var i = 0; i < indexes.Length; i++) indexes[i] = i;
+        var outputs = new List<KaswareOutputLine>(plan.Transaction.Outputs.Count);
+        foreach (var output in plan.Transaction.Outputs)
+        {
+            var hex = KaswareTx.VersionPrefixedHex(output.ScriptPublicKey);
+            outputs.Add(new KaswareOutputLine(output.Value.Sompi, hex.Length <= 16 ? hex : hex.Substring(0, 16)));
+        }
+        return new KaswareConfirmSummary(plan.From, plan.Network, indexes, outputs, broadcast: true, scriptHash: false, extra.ToString());
+    }
+
+    private static string RequireTxId(string id)
+    {
+        var text = (id ?? "").Trim().ToLowerInvariant();
+        if (text.Length != 64 || text.Any(c => !Uri.IsHexDigit(c)) || text.All(c => c == '0'))
+            throw new TransferException("The node did not return a transaction id.");
+        return text;
     }
 
     public async Task<ScriptLockPlan> PrepareScriptPaymentAsync(byte[] redeemScript, ulong amountSompi, byte[]? payload = null, CancellationToken ct = default)
