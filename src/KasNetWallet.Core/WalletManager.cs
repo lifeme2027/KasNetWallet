@@ -240,6 +240,20 @@ public sealed class WalletManager : IAsyncDisposable
         return NKaspa.PersonalMessage.SignMessage(Account.Key, message).ToString();
     }
 
+    /// <summary>
+    /// Signs <paramref name="message"/> with <paramref name="options"/>.
+    /// <see cref="PersonalSignOptions.NoAuxRand"/> selects the Kasware no-auxiliary signature.
+    /// The parameterless method still draws fresh auxiliary bytes.
+    /// </summary>
+    public string SignPersonalMessage(string message, PersonalSignOptions options)
+    {
+        if (message is null) throw new ArgumentNullException(nameof(message));
+        var signature = options.NoAuxRand
+            ? NKaspa.PersonalMessage.SignMessage(Account.Key, message, noAuxRand: true)
+            : NKaspa.PersonalMessage.SignMessage(Account.Key, message);
+        return signature.ToString();
+    }
+
     /// <summary>Checks a personal-message signature against this wallet's address. Does not need the key to be unlocked.</summary>
     public bool VerifyPersonalMessage(string message, string signatureHex)
     {

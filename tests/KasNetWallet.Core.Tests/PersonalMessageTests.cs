@@ -28,6 +28,16 @@ public class PersonalMessageTests
                 SchnorrSignature.Parse(signature)));
             wallet.Lock();
             Assert.Throws<InvalidOperationException>(() => wallet.SignPersonalMessage(message));
+            wallet.Unlock(Password);
+            var steady = wallet.SignPersonalMessage(message, new PersonalSignOptions { NoAuxRand = true });
+            var again = wallet.SignPersonalMessage(message, new PersonalSignOptions { NoAuxRand = true });
+            Assert.Equal(steady, again);
+            Assert.Matches("^[0-9a-f]{128}$", steady);
+            Assert.True(PersonalMessage.VerifyMessage(
+                KaspaAddress.Parse(wallet.Address!),
+                message,
+                SchnorrSignature.Parse(steady)));
+            Assert.NotEqual(steady, wallet.SignPersonalMessage(message));
         }
         finally
         {

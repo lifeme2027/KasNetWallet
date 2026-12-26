@@ -1,6 +1,7 @@
 KasNet Wallet 0.13.0
 
 Third-party components:
-- NKaspa (https://github.com/lifeme2027/NKaspa), NuGet package NKaspa 0.1.13-alpha (nuget.org), MIT License,
+- NKaspa (https://github.com/lifeme2027/NKaspa), NuGet package NKaspa 0.1.14-alpha, MIT License,
   referenced as a PackageReference (not modified, not vendored). Its LICENSE must ship with any binary.
+  nuget.org lists 0.1.13-alpha. 0.1.14-alpha is not published there yet.
 - Konscious.Security.Cryptography.Argon2 1.3.1, MIT License (NuGet).

@@ -1,8 +1,8 @@
 # Requests to NKaspa (from KasNet Wallet)
 
-Now pinned to NuGet `NKaspa` **0.1.13-alpha** (tip `b4542a062f4b70ad4cbf28deeacedae10a472b42` / tag `v0.1.13-alpha`; previously 0.1.12-alpha (tip `ed9d5072f4f84cb2fcfc8b988628a145a05d5cab` / tag `v0.1.12-alpha`; previously 0.1.11-alpha / 4767933333d0a3cee6d9960efb10998ff0f4a81c).
+Now pinned to NuGet `NKaspa` **0.1.14-alpha** (commit `6ec394e034ac0445e14677c7801acdc075be59bf`). That package is not on nuget.org yet. The previous pin is NuGet `NKaspa` 0.1.13-alpha (tip `b4542a062f4b70ad4cbf28deeacedae10a472b42` / tag `v0.1.13-alpha`; previously 0.1.12-alpha / tag `v0.1.12-alpha` at `ed9d5072f4f84cb2fcfc8b988628a145a05d5cab`).
 
-**Resolved at 5c49251:** R1, R6, R9, R10, R11. **Resolved in NKaspa 0.1.13-alpha:** R2, R3, R4, R5, R7, R8. The wallet does not modify NKaspa. It still clamps a node fee estimate up to the library floor, redacts logs, and keeps a Refresh button. Those are wallet checks on top of the library, not stand-ins for a missing API. `IWalletNode.WatchUtxosAsync` forwards `NotifyUtxosChangedAsync`. `HdAccount.FromMnemonic` uses the span mnemonic and passphrase overloads and clears its own copies. Script spends pass 32-byte Schnorr auxiliary randomness through when the caller supplies it.
+**Resolved at 5c49251:** R1, R6, R9, R10, R11. **Resolved in NKaspa 0.1.13-alpha:** R2, R3, R4, R5, R7, R8. **Resolved in NKaspa 0.1.14-alpha:** R12. The wallet does not modify NKaspa. It still clamps a node fee estimate up to the library floor, redacts logs, and keeps a Refresh button. Those are wallet checks on top of the library, not stand-ins for a missing API. `IWalletNode.WatchUtxosAsync` forwards `NotifyUtxosChangedAsync`. `HdAccount.FromMnemonic` uses the span mnemonic and passphrase overloads and clears its own copies. Script spends pass 32-byte Schnorr auxiliary randomness through when the caller supplies it. `SignPersonalMessage` passes `noAuxRand` through `PersonalSignOptions`.
 
 | # | Area | Observation | Wallet workaround | Proposed change |
 |---|------|-------------|-------------------|-----------------|
@@ -58,4 +58,8 @@ Wallet workaround: `SecretRedactor` on every log line, and the wallet never call
 `TransactionBuilder.Materialize`: when adding the change output makes the tx exceed `MaximumMass`/`MassLimits`, the **whole change** is added to the fee (`fee += change`), even when change ≥ `MinimumChange`. Observed: tn10, 0.1 KAS from one 50 KAS UTXO at 150 sompi/gram → ~49.9 KAS fee.
 Request: throw (e.g. `ChangeExceedsMassLimitException`) or expose a flag, and never fold change ≥ `MinimumChange` silently; also expose the "folded change" amount on the built result.
 Wallet workaround (done): after building, compute expected fee from `MassCalculator.Calculate` at the chosen rate; if change == 0 and fee − expected ≥ `MinimumChange` the transfer is blocked; smaller folds get one extra-input retry, then a warning that must be acknowledged.
+
+## R12 — Personal-message no_aux_rand
+
+**✅ Resolved in 0.1.14-alpha:** `PersonalMessage.SignMessage(Key, string, bool noAuxRand)`. True signs with 32 zero auxiliary bytes. rust-secp256k1 0.29 `sign_schnorr_no_aux_rand` passes a null pointer, and that secp256k1 defines the null pointer as the tagged hash of 32 zero bytes. The signature matches rusty-kaspa test case 0. The wallet calls it from `SignPersonalMessage(message, PersonalSignOptions)`. The parameterless method still draws fresh bytes.
 
