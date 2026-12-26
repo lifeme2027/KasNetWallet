@@ -5,6 +5,6 @@
     <!-- KDW-02: do not embed local build paths in PDBs. -->
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
     <Deterministic>true</Deterministic>
-    <Version>0.13.0</Version>
+    <Version>0.13.1</Version>
   </PropertyGroup>
 </Project>

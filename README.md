@@ -1,6 +1,6 @@
-# KasNet Wallet 0.13.0
+# KasNet Wallet 0.13.1
 
-A Windows wallet for Kaspa: a WinForms desktop app and `KasNetWallet.Cli`, both on .NET 8. They share a thin Core layer over [NKaspa](https://github.com/lifeme2027/NKaspa). The public skill packages are in [KasNet-Wallet-Skills](https://github.com/lifeme2027/KasNet-Wallet-Skills), tag `v0.12.1`. This tree is 0.13.0. Tag `v0.13.0` stays on the NKaspa 0.1.13-alpha pin.
+A Windows wallet for Kaspa: a WinForms desktop app and `KasNetWallet.Cli`, both on .NET 8. They share a thin Core layer over [NKaspa](https://github.com/lifeme2027/NKaspa). The public skill packages are in [KasNet-Wallet-Skills](https://github.com/lifeme2027/KasNet-Wallet-Skills), tag `v0.12.1`. This tree is 0.13.1. Tag `v0.13.1` is the NKaspa 0.1.14-alpha pin. Tag `v0.13.0` stays on the NKaspa 0.1.13-alpha pin.
 
 > Alpha software. It is not audited and comes with no warranty. It makes no promise about the safety of funds or any other outcome. Mainnet is the default and uses real KAS; test with small amounts. You are responsible for backing up your recovery phrase.
 
